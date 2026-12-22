@@ -1,0 +1,2 @@
+// Generated from product.json by installer/sync.py - do not edit
+self.PRODUCT = {"name": "Barron's Antigravity Browser Plugin", "folder": "BarronsAntigravityBrowserPlugin", "author": "Andrew Barron", "email": "info@andrewbarron.net", "version": "5.6.0", "description": "Gemini (via Antigravity) in a sidebar that works on the tabs in its own red tab group.", "defaultModel": "gemini-helium-medium"};

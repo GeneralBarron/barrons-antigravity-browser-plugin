@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<!-- Opened by Setup at the end of install/update. Setup fills in [[NAME]], [[VERSION]] and [[PATH]] (not {{...}}: build.py replaces those in the setup script);
+     the browser (?b=brave|chrome) and mode (?mode=new|update) come from the address. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Finish setting up [[NAME]]</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --fg: #1d1d1f; --muted: #6b6b70; --card: #f5f5f7; --line: #e2e2e6; --accent: #c62828; --ok: #2e7d32; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #18181a; --fg: #ececef; --muted: #a0a0a8; --card: #232326; --line: #34343a; --accent: #ef5350; --ok: #66bb6a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 24px 64px; }
+  header { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
+  header img { width: 56px; height: 56px; border-radius: 12px; }
+  h1 { font-size: 26px; margin: 0; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  ol.steps { list-style: none; padding: 0; margin: 0; counter-reset: s; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 18px 18px 18px 64px; margin-bottom: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 18px; top: 16px; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 600; display: grid; place-items: center; }
+  ol.steps h2 { font-size: 17px; margin: 0 0 4px; }
+  ol.steps p { margin: 4px 0; }
+  .copy { display: flex; gap: 8px; align-items: stretch; margin: 10px 0 4px; }
+  .copy code { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font: 14px Consolas, monospace; overflow-wrap: anywhere; }
+  button { font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; white-space: nowrap; }
+  button.done { background: var(--ok); border-color: var(--ok); }
+  kbd { font: 13px Consolas, monospace; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--bg); }
+  .note { color: var(--muted); font-size: 14px; }
+  .hide { display: none; }
+  h3 { font-size: 20px; margin: 36px 0 6px; }
+  ol.steps.more > li::before { background: var(--muted); }
+  footer { margin-top: 28px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="extension/icons/icon128.png" alt="">
+    <div><h1 id="title">Finish setting up [[NAME]]</h1></div>
+  </header>
+  <p class="sub" id="sub">Version [[VERSION]] is installed on your computer. One last step in <b class="bname">your browser</b>: browsers don't let installers add extensions, so you add it yourself once. It takes about a minute.</p>
+
+  <!-- New install -->
+  <ol class="steps" id="new">
+    <li>
+      <h2>Open the extensions page</h2>
+      <p>Copy this address, click the address bar at the top of this window, paste it (<kbd>Ctrl</kbd>+<kbd>V</kbd>) and press <kbd>Enter</kbd>.</p>
+      <div class="copy"><code class="exturl">brave://extensions</code><button data-copy="exturl">Copy</button></div>
+      <p class="note">Tip: open it in a new tab (<kbd>Ctrl</kbd>+<kbd>T</kbd>) so you can keep these steps open.</p>
+    </li>
+    <li>
+      <h2>Turn on Developer mode</h2>
+      <p>Use the <b>Developer mode</b> switch in the top-right corner of the extensions page.</p>
+      <p class="note chrome-only hide">On a work computer, if the switch is greyed out, your IT department blocks it. Use Brave instead.</p>
+    </li>
+    <li>
+      <h2>Load the extension</h2>
+      <p>Click <b>Load unpacked</b> (top left). In the window that opens, click the folder path box at the top, paste this folder (<kbd>Ctrl</kbd>+<kbd>V</kbd>), press <kbd>Enter</kbd>, then click <b>Select Folder</b>.</p>
+      <div class="copy"><code id="path">[[PATH]]</code><button data-copy="path">Copy</button></div>
+    </li>
+    <li>
+      <h2>Pin it and try it</h2>
+      <p>Click the puzzle-piece icon in the toolbar and pin <b>[[NAME]]</b>. Then click its icon on any tab: the sidebar opens and that tab goes into a red tab group. The group is named after the chat once you send your first message.</p>
+    </li>
+  </ol>
+
+  <!-- Update -->
+  <ol class="steps hide" id="update">
+    <li>
+      <h2>Open the extensions page</h2>
+      <p>Copy this address, click the address bar, paste it (<kbd>Ctrl</kbd>+<kbd>V</kbd>) and press <kbd>Enter</kbd>.</p>
+      <div class="copy"><code class="exturl">brave://extensions</code><button data-copy="exturl">Copy</button></div>
+    </li>
+    <li>
+      <h2>Reload the extension</h2>
+      <p>On the <b>[[NAME]]</b> card, click the round reload arrow. The card should now show version <b>[[VERSION]]</b>.</p>
+    </li>
+    <li>
+      <h2>Reopen the sidebar</h2>
+      <p>Close any open sidebar and click the extension icon again.</p>
+    </li>
+  </ol>
+
+  <!-- Using it from the Antigravity app -->
+  <h3>Use it from the Antigravity app</h3>
+  <p class="note">The app on your computer can use your browser too, not only the sidebar.</p>
+  <ol class="steps more">
+    <li>
+      <h2>Open the Antigravity app</h2>
+      <p>Start menu → <b>Antigravity</b>. If you're asked to sign in, use the same Google account as during setup (on a work computer, your <b>Business</b> account).</p>
+    </li>
+    <li>
+      <h2>Ask for something in your browser</h2>
+      <p>Start a new chat and say <b>"in my browser"</b>, for example:</p>
+      <div class="copy"><code id="ex1">In my browser, search for the weather forecast in Prague and tell me tomorrow's</code><button data-copy="ex1">Copy</button></div>
+      <p class="note">If Brave and Chrome are both open, Gemini asks which one to use. It works in a new red tab group named after the task, in the background.</p>
+    </li>
+    <li>
+      <h2>Allow the browser tools once</h2>
+      <p>The first time Gemini uses each tool (open page, read page, click…), the app asks <b>"Allow using this MCP tool?"</b>. Pick <b>"Yes, and always allow"</b> so it stops asking. After a few tasks it won't ask any more.</p>
+    </li>
+    <li>
+      <h2>Approve sends in the app</h2>
+      <p>Sending, submitting, buying, deleting and other changes ask you first, unless your own message asked for exactly that. The app asks you right in the chat (Allow / Don't allow). If the app can't ask, the buttons show in the browser instead: click the extension icon on the red group.</p>
+    </li>
+  </ol>
+
+  <footer>
+    <p>Want it in another browser too? Do the same steps there: open <code>brave://extensions</code> in Brave or <code>chrome://extensions</code> in Chrome.</p>
+    <p>Made by [[AUTHOR]].</p>
+    <p>Something not working? The helper's log is <code id="log">[[PATH]]</code>. To update or uninstall later, use the Start menu folder <b>[[NAME]]</b>.</p>
+  </footer>
+</main>
+<script>
+  const q = new URLSearchParams(location.search);
+  const chrome = q.get('b') === 'chrome';
+  const url = chrome ? 'chrome://extensions' : 'brave://extensions';
+  const bname = chrome ? 'Chrome' : 'Brave';
+  document.querySelectorAll('.exturl').forEach((e) => { e.textContent = url; });
+  document.querySelectorAll('.bname').forEach((e) => { e.textContent = bname; });
+  if (chrome) document.querySelectorAll('.chrome-only').forEach((e) => e.classList.remove('hide'));
+  const log = document.getElementById('log');
+  log.textContent = log.textContent.replace(/\\extension$/i, '\\host.log');
+  if (q.get('mode') === 'update') {
+    document.getElementById('new').classList.add('hide');
+    document.getElementById('update').classList.remove('hide');
+    document.getElementById('title').textContent = document.getElementById('title').textContent.replace('Finish setting up', 'Finish updating');
+    document.getElementById('sub').innerHTML = 'Version [[VERSION]] is installed on your computer. One last step in <b>' + bname + '</b>: reload the extension so it uses the new version.';
+    document.title = document.title.replace('Finish setting up', 'Finish updating');
+  }
+  function copyText(t) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+    const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select();
+    document.execCommand('copy'); a.remove(); return Promise.resolve();
+  }
+  document.querySelectorAll('button[data-copy]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.copy;
+    const src = document.getElementById(k) || b.parentElement.querySelector('.' + k);
+    copyText(src.textContent.trim()).then(() => {
+      document.querySelectorAll('button.done').forEach((x) => { x.classList.remove('done'); x.textContent = 'Copy'; });
+      b.classList.add('done'); b.textContent = 'Copied';
+    });
+  }));
+</script>
+</body>
+</html>

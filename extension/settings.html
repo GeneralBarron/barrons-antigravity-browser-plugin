@@ -1,0 +1,148 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<link rel="stylesheet" href="sidepanel.css">
+<link rel="stylesheet" href="settings.css">
+</head>
+<body class="settings">
+  <div class="page">
+    <h1><img src="icons/icon48.png" class="biglogo" alt=""> <span id="appname"></span></h1>
+    <div class="muted" id="status">Settings save automatically.</div>
+
+    <section>
+      <h2>Memory</h2>
+      <p class="muted">Things Gemini remembers in every chat - in the sidebar and in the Antigravity app. Gemini adds to this itself (you'll see a "Memory updated" card) and you can add, edit or delete anything here.
+        Kept in Antigravity's own rules on this computer (<span id="memFile" class="mono"></span>), so there's one memory, not two.</p>
+      <div id="memory"></div>
+      <div class="row">
+        <input id="memText" placeholder="e.g. My NetSuite employee is EE00123 Smith, Jane">
+        <input id="memSite" placeholder="site (optional)" style="max-width:150px">
+        <button id="addMem" class="ghost">Add</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Antigravity plugins <button id="refreshPlugins" class="ghost small" title="Look again for plugins added in the Antigravity app">↻ Refresh</button></h2>
+      <p class="muted">Plugins you've added in the Antigravity app (Customizations → Plugins). When a plugin can do the job, Gemini uses it first, which is often faster than the website.
+        Some plugins can also be used in sidebar chats if you switch them on. Others run as programs on your computer, so they only work in chats started from the Antigravity app, because sidebar chats aren't allowed to run programs.</p>
+      <div id="itlist"></div>
+      <div id="pluginlist"></div>
+    </section>
+
+    <section>
+      <h2>Browser connectors</h2>
+      <p class="muted">Built-in know-how for using these apps' websites in Gemini's red tab group, signed in as you. They work wherever you start the chat, in the sidebar or the Antigravity app,
+        but Gemini only uses one when no matching Antigravity plugin can do the job. Works everywhere, even on locked-down work computers.</p>
+      <div id="connectors"></div>
+    </section>
+
+    <section>
+      <h2>Company workflows</h2>
+      <p class="muted">Point Gemini at a document that explains how your company does something (a Google Doc or Slides, a Confluence page, any web page).
+        It's read once in your browser, signed in as you, and saved so <b>every chat</b> - sidebar or Antigravity app - follows it.
+        Refresh it when the document changes; delete it when the rules change.</p>
+      <div id="workflows"></div>
+      <div class="row">
+        <input id="wfUrl" placeholder="Paste the document's web address (https://...)">
+      </div>
+      <div class="row">
+        <input id="wfWhen" placeholder="When should Gemini use it? (optional, e.g. logging time, expense reports)">
+        <button id="addWf">Add</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Company sites</h2>
+      <p class="muted">Your main work sites (Jira, Confluence, NetSuite, Tempo...). Every chat knows these addresses, so Gemini goes straight there instead of guessing.
+        Paste them, or connect a bookmarks folder and it stays up to date as you change those bookmarks.</p>
+      <div id="sites"></div>
+      <div class="row">
+        <input id="siteName" placeholder="Name, e.g. Jira" style="max-width:150px">
+        <input id="siteUrl" placeholder="https://yourcompany.atlassian.net">
+        <button id="addSite" class="ghost">Add</button>
+      </div>
+      <div class="row">
+        <select id="bmFolder"><option value="">Connect a bookmarks folder…</option></select>
+        <button id="bmDisconnect" class="ghost small" hidden>Disconnect</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Skills</h2>
+      <p class="muted">Shortcuts Gemini saves for itself after doing a task on a site (the pages, API calls and fields it used), so the same job is faster next time.
+        Kept as Antigravity skills, so chats in the sidebar and in the Antigravity app share them; Gemini picks the ones that fit the task. New skills are kept for 30 days unless they're used again;
+        skills used twice or more stay until they go unused for 4 months. Pin a skill to keep it.</p>
+      <div id="skills"></div>
+    </section>
+
+    <section>
+      <h2>Connected folders</h2>
+      <p class="muted">Gemini can read and upload any file on this computer you point it to (e.g. "the PDF in my Downloads"). Folders here are where it looks first when searching,
+        along with Downloads, Documents and Desktop. In sidebar chats it can't change, move or delete files.
+        Tip: your Google Drive folders on the <b>G:</b> drive work here (Google Docs/Sheets show up as shortcuts with no content - PDFs and Office files read fine).
+        Drive folders added here are read through a Google Drive plugin when one is switched on for the sidebar under Antigravity plugins (faster), otherwise in the browser.
+        These folders are for sidebar chats - in the Antigravity app, attach files or folders in the app itself.</p>
+      <div id="folders"></div>
+      <div id="drivefolders"></div>
+      <div class="row">
+        <button id="pickFolder">Choose folder…</button>
+        <input id="folderPath" placeholder="or paste a path, e.g. G:\My Drive\Projects">
+        <button id="addFolder" class="ghost">Add</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Defaults</h2>
+      <div class="row">
+        <label>Model <select id="model"><option value="">Antigravity's choice</option></select></label>
+        <label>Effort
+          <select id="effort"></select>
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Safety</h2>
+      <label class="check"><input type="checkbox" id="approveRisky"> <span>Ask me before risky actions (send, submit, buy, delete, upload)</span></label>
+      <label class="check"><input type="checkbox" id="autoApproveExplicit"> <span>Skip the approval when my message explicitly says to do it
+        (e.g. "send Simon a Slack message saying…", "delete the draft"). Works for buying, deleting and uploading too, and also in chats in the Antigravity app (the helper looks up your message in the app's chat file on this computer).</span></label>
+      <h3>Site rules</h3>
+      <p class="muted"><b>Allow</b>: Gemini can use the site. <b>Ask first</b>: you approve the first use in each chat. <b>Never</b>: Gemini can't read or touch it.
+        Rules cover subdomains (e.g. <i>chase.com</i> also covers <i>secure.chase.com</i>). Sites not listed are allowed.</p>
+      <div id="rules"></div>
+      <div class="row">
+        <input id="ruleSite" placeholder="site, e.g. chase.com">
+        <select id="ruleType"><option value="never">Never</option><option value="ask">Ask first</option><option value="allow">Allow</option></select>
+        <button id="addRule" class="ghost">Add rule</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Mouse &amp; keyboard</h2>
+      <label class="check"><input type="radio" name="input" value="real"> <span><b>Real input</b> (recommended) - works on more sites, including clicking inside Google Sheets.
+        The browser shows a "started debugging this browser" bar while Gemini works on a page.</span></label>
+      <label class="check"><input type="radio" name="input" value="simulated"> <span><b>Simulated input</b> - no bar, but some sites ignore the clicks.</span></label>
+    </section>
+
+    <section>
+      <h2>Log file</h2>
+      <label class="check"><input type="checkbox" id="detailedLog"> <span><b>Detailed log</b> - also record page text and replies in the helper's log (for troubleshooting).
+        Off: the log only records which steps and tools ran. The log is capped at about 10 MB.</span></label>
+      <label class="check" title="Each task: what you asked, the sites, every browser step with how long it took and any error, and the tokens used. Not page contents or screenshots. Stays on this computer until you send it."><input type="checkbox" id="workLog"> <span><b>Work log for improvements</b> - one line per task (your request, sites, steps, timing, errors, tokens) to find slow or repeated work that can be made faster or saved as skills.
+        Includes your messages and the web addresses visited, not page contents. Kept 14 days. Off by default.</span></label>
+      <p><button id="openWorkLog" class="ghost">Open log folder</button></p>
+    </section>
+
+    <section>
+      <h2>About</h2>
+      <div class="muted" id="about"></div>
+      <p><button id="replayTour" class="ghost" title="Shows &quot;Before you start&quot; and the short tour the next time you open the sidebar">Show the intro and tour again</button></p>
+    </section>
+  </div>
+  <script src="product.js"></script>
+  <script src="models.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

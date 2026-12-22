@@ -1,0 +1,14 @@
+// Antigravity plugin that Setup copies to %USERPROFILE%\.gemini\config\plugins\<install folder>\ (values filled in by Setup).
+{
+  "name": "[[PLUGIN]]",
+  "displayName": "[[NAME]]",
+  "description": "Lets Gemini in the Antigravity app do tasks in your own Brave or Chrome, signed in as you, in its own red tab group.",
+  "version": "[[VERSION]]",
+  "author": "[[AUTHOR]]",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "In my browser, find my unread emails from today and summarize them",
+    "Open my Jira board in my browser and list my open tickets",
+    "Use my browser to check tomorrow's meetings in Google Calendar"
+  ]
+}

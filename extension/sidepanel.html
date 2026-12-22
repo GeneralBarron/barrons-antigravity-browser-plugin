@@ -1,0 +1,75 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Gemini</title>
+<link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <div id="dropzone">Drop files for Gemini to read</div>
+  <header>
+    <div class="row top">
+      <img src="icons/icon32.png" class="logo" alt="">
+      <div class="titles">
+        <div class="title"><span id="appname"></span> <span id="dot" class="dot" title="Helper"></span></div>
+        <div id="tabname" class="sub"></div>
+      </div>
+      <button id="history" class="ghost icon" title="Chat history">🕘</button>
+      <button id="help" class="ghost icon" title="How it works (short tour)">?</button>
+      <button id="settings" class="ghost icon" title="Settings">⚙</button>
+      <button id="newchat" class="ghost" title="New chat">New</button>
+    </div>
+    <div class="row" id="modelRow">
+      <label>Model
+        <select id="model"><option value="">Antigravity's choice</option></select>
+      </label>
+      <label>Effort
+        <select id="effort"></select>
+      </label>
+      <button id="refreshModels" class="ghost small" title="Reload model list">↻</button>
+    </div>
+    <div class="row meta" id="metaRow">
+      <span>Using: <b id="active">—</b></span>
+      <span id="tokens"></span>
+      <button id="continueNew" class="ghost small" style="display:none" title="Start a fresh chat in this same tab group. Gemini first writes a short handoff note (goal, what's done, what's left, key IDs and links), and the new chat starts from that.&#10;&#10;Good: faster answers, uses less of your weekly limit, less mix-up from old details.&#10;Bad: only the note carries over - small details may be lost, and Gemini won't see earlier pages or screenshots unless it opens them again.&#10;&#10;This chat stays in History.">Continue in new chat</button>
+    </div>
+    <details id="quota" open>
+      <summary>Quota <button id="refreshUsage" class="ghost small" title="Refresh quota">↻</button></summary>
+      <div id="bars"><div class="muted">Loading…</div></div>
+    </details>
+    <div id="appBanner" class="appbanner" hidden>
+      <div><b>This chat is in the Antigravity app.</b> Chat and approvals happen there. Here you can watch what it does in this tab group.</div>
+      <button id="openApp" class="small">Open Antigravity app</button>
+    </div>
+    <button id="driveFolder" class="chipbtn" hidden>📁 Connect this Drive folder</button>
+  </header>
+
+  <main id="log"></main>
+  <button id="jump" class="jump" hidden>↓ New messages</button>
+  <section id="historyPane" hidden>
+    <div class="row"><b style="flex:1">Past chats</b>
+      <button id="newProject" class="ghost small" title="A project groups chats on one topic. Its notes and preferred sites are given to every chat in it.">New project</button>
+      <button id="historyClose" class="ghost small">Back</button></div>
+    <div id="historyList"></div>
+  </section>
+
+  <div id="progress" class="progress"><div></div></div>
+  <footer>
+    <div id="attachments" class="chips"></div>
+    <textarea id="input" rows="3" placeholder="Ask Gemini to do something in this tab group…  (Enter to send, Shift+Enter for new line)"></textarea>
+    <div class="row">
+      <button id="attach" class="ghost" title="Attach files (or drag &amp; drop / paste)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.8 7.2 9.4 14.7c-.9.9-.8 2.2 0 3 .9.8 2.1.8 3-.1l7.6-7.7c1.6-1.7 1.5-4.1-.1-5.6-1.6-1.5-4-1.5-5.6.1L6.4 12.3c-2.3 2.4-2.2 5.8.1 8 2.3 2.1 5.6 2 7.8-.3l5.9-6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="mic" class="ghost" title="Talk instead of typing (turns red while listening)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 3.1c-1.9-.1-3.3 1.3-3.3 3.1l.1 5.3c0 1.9 1.4 3.3 3.2 3.2 1.8 0 3.1-1.4 3.1-3.2l-.1-5.4c0-1.7-1.3-3-3-3Z" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M5.6 11.2c.1 3.7 2.9 6.5 6.4 6.5 3.6 0 6.3-2.9 6.3-6.6M12 17.9v3M8.9 21.1h6.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <label class="front" title="Switch to the tab Gemini is working on. Off: Gemini works in the background while you use other tabs."><input type="checkbox" id="front"> Show tab</label>
+      <input id="filepick" type="file" multiple hidden>
+      <span id="status" class="muted"></span>
+      <button id="stop" class="ghost" disabled>Stop</button>
+      <button id="send">Send</button>
+    </div>
+  </footer>
+  <script src="product.js"></script>
+  <script src="models.js"></script>
+  <script src="sidepanel.js"></script>
+  <script src="intro.js"></script>
+</body>
+</html>

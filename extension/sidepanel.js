@@ -33,14 +33,17 @@ $('jump').onclick = () => scroll(true);
 
 // Chats started from the Antigravity app live there: this panel only shows what happens in this tab group
 // (steps, approvals, questions, receipts). No model menus, quota or chat box - those are in the app.
-const appChat = String(sid || '').startsWith('app-');
+// Chats started from Slack are the same, with Slack in place of the app.
+const slackChat = String(sid || '').startsWith('slack-'), appChat = slackChat || String(sid || '').startsWith('app-');
+const HOME = slackChat ? 'Slack' : 'the Antigravity app';
 if (appChat) {
   document.body.classList.add('appchat');
   ['modelRow', 'metaRow', 'quota'].forEach((id) => { const e = $(id); if (e) e.hidden = true; });
   $('appBanner').hidden = false;
   input.disabled = true; $('send').disabled = true;
   ['attach', 'mic'].forEach((id) => { const e = $(id); if (e) e.disabled = true; });
-  input.placeholder = 'This chat is in the Antigravity app - reply there.';
+  input.placeholder = `This chat is in ${HOME} - reply there.`;
+  if (slackChat) { $('appBanner').querySelector('b').textContent = 'This chat is in Slack.'; $('openApp').hidden = true; }
   $('openApp').onclick = async () => {
     $('openApp').disabled = true;
     const r = await send('open_app').catch(() => null);
@@ -48,6 +51,13 @@ if (appChat) {
     if (!r || r.error) setStatus((r && r.error) || "Couldn't reach the helper to open the Antigravity app.");
   };
 }
+// "Connected to Slack" sign: the user should always see that messages from Slack can start work here
+function setSlack(st) {
+  $('slackSign').hidden = !st.on;
+  $('slackSign').textContent = st.connected ? 'Connected to Slack' : 'Slack: not connected';
+  $('slackSign').classList.toggle('off', !st.connected);
+}
+$('slackSign').onclick = () => chrome.runtime.openOptionsPage();
 function el(cls, html, parent = log) {
   log.querySelector('.empty')?.remove();
   const d = document.createElement('div'); d.className = cls; d.innerHTML = html; parent.appendChild(d); scroll(); return d;
@@ -77,7 +87,7 @@ const TOOL_NAMES = {
   screenshot: 'Took a screenshot', read_file: 'Looked at a file', site_api: 'Read data', upload_file: 'Uploaded a file',
   list_folder: 'Opened a folder', search_files: 'Searched folders', remember: 'Saved to memory',
   fill_form: 'Filled in a form', press_keys: 'Typed', ask_user: 'Asked you', save_skill: 'Saved a skill', use_skill: 'Used a saved skill',
-  find_skills: 'Looked for saved skills',
+  find_skills: 'Looked for saved skills', slack_send: 'Wrote a Slack message',
 };
 function toolLabel(name, args = {}) {
   name = String(name || '').replace(/^(mcp[_ ])?auto-browser[_/ ]+/i, '');
@@ -274,21 +284,21 @@ function renderApproval(ev) {
   // App chats are approved in the Antigravity app: here the card is read-only, unless the app can't ask (fallback).
   const buttons = `<div class="btns">${btns}<button data-a="deny" class="deny">Cancel</button></div>`;
   const c = el('approval card' + (ev.inApp ? ' inapp' : ''), `<div class="t">⚠ ${esc(ev.title)}</div>${ev.detail ? `<div class="d">${esc(ev.detail)}</div>` : ''}${body}
-    ${ev.inApp ? '<div class="outcome wait">Waiting for your answer in the Antigravity app</div>' : buttons}`, turn ? turn.box : log);
+    ${ev.inApp ? '<div class="outcome wait">Waiting for your answer in ' + HOME + '</div>' : buttons}`, turn ? turn.box : log);
   c.dataset.id = ev.id;
   c.dataset.buttons = buttons;
   c.onclick = (e) => {
     const a = e.target.dataset && e.target.dataset.a;
     if (a && e.target.closest('.btns')) send('approval_reply', { id: ev.id, allow: a !== 'deny', forChat: a === 'chat' });
   };
-  if (turn) setTurnStatus(ev.inApp ? 'Waiting for your answer in the Antigravity app…' : 'Waiting for your approval…', false);
+  if (turn) setTurnStatus(ev.inApp ? `Waiting for your answer in ${HOME}…` : 'Waiting for your approval…', false);
 }
-// The Antigravity app couldn't show the question: answer here instead.
+// The Antigravity app (or Slack) couldn't show the question: answer here instead.
 function approvalFallback(id) {
   const c = document.querySelector(`.approval[data-id="${id}"]:not(.done)`);
   if (!c) return;
   const w = c.querySelector('.outcome.wait');
-  if (w) w.outerHTML = `<div class="d">The Antigravity app can't ask here, so answer below.</div>` + c.dataset.buttons;
+  if (w) w.outerHTML = `<div class="d">${HOME[0].toUpperCase() + HOME.slice(1)} can't ask here, so answer below.</div>` + c.dataset.buttons;
   c.classList.remove('inapp');
   if (turn) setTurnStatus('Waiting for your approval…', false);
 }
@@ -434,6 +444,7 @@ chrome.runtime.onMessage.addListener((m) => {
   if (m.type === 'session_ready') return updateTabInfo();
   if (m.type === 'ended') return endedState();
   if (m.type === 'event') render(m.ev);
+  else if (m.type === 'slack') setSlack(m);
   else if (m.type === 'host') { setHost(m.up); if (m.up) { send('get_models'); loadUsage(true); } }
   else if (m.type === 'models') {
     setStatus(m.error ? `Models: ${m.error}` : '');
@@ -697,6 +708,7 @@ chrome.tabs.onRemoved.addListener(updateTabInfo);
       `Go to brave://extensions (or chrome://extensions) and click the reload arrow on ${esc(APP)}, then reopen this sidebar.`);
   }
   $('front').checked = !!(r && r.bringToFront);
+  setSlack((r && r.slack) || {});
   const events = (r && r.events) || [];
   events.forEach((ev) => render(ev, true));
   const last = events[events.length - 1];

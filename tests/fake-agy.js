@@ -5,6 +5,7 @@
 //   PROMPT CONTAINS   WHAT THE FAKE DOES
 //   NETFAIL           first time: reports a retryable network error (tests auto-retry)
 //   REMEMBER          also calls the remember tool
+//   CALL {json}       calls this tool (name, arguments) instead of read_page
 // Writes what it received to $GB_TEST_DIR (settings.log, prompts.log).
 const fs = require('fs');
 const path = require('path');
@@ -79,7 +80,8 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
   step({ step_index: n * 10 + 2, state: 'ACTIVE', step_type: 'tool', tool_name: 'call_mcp_tool', tool_info: { name: 'call_mcp_tool', parameters: { ServerName: 'auto-browser', ToolName: 'read_page', Arguments: {} } } });
   const rf = (text.match(/READFILE (\S+)/) || [])[1];
   if (rf) step({ step_index: n * 10 + 5, state: 'ACTIVE', step_type: 'tool', tool_name: 'read_file', tool_info: { name: 'read_file', parameters: rf === 'NOPATH' ? {} : { AbsolutePath: rf } } });
-  const r = await call('tools/call', { name: 'read_page', arguments: {} });
+  const own = (text.match(/CALL (\{.*\})/) || [])[1];
+  const r = await call('tools/call', own ? JSON.parse(own) : { name: 'read_page', arguments: {} });
   if (/REMEMBER/.test(text)) await call('tools/call', { name: 'remember', arguments: { text: 'Employee is EE00123', site: 'netsuite.com' } });
   const answer = r.result.isError ? 'ERR ' + r.result.content[0].text : r.result.content[0].text;
   step({ step_index: n * 10 + 3, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'Answer: ' + answer });

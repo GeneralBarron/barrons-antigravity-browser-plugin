@@ -77,6 +77,31 @@
       <div id="skills"></div>
     </section>
 
+    <section id="slack">
+      <h2>Slack <span class="tag">optional, off by default</span></h2>
+      <p class="muted">Write to a private Slack bot, for example from your phone, and Gemini does it in this browser and answers in Slack. This computer must be awake and signed in, with the browser open.
+        In Slack, everything that sends, changes, buys or deletes waits for your tap on <b>Allow</b>, and the files on this computer can't be used.
+        While this is on, <b>Slack's website is closed to Gemini in every chat</b>, so a web page can't talk it into approving things as you. The Slack desktop and phone apps aren't affected.
+        Anyone who can use your Slack account can give orders here and approve them.</p>
+      <div id="slackState" class="item"><span class="p">…</span></div>
+      <div id="slackCode" hidden><p>Last step: open Slack, find the bot under <b>Apps</b> and send it this number: <b id="slackPin" class="pin"></b> It links the bot to you, and works for 10 minutes.</p></div>
+      <details id="slackSetup">
+        <summary>▸ Set up (about 5 minutes, once)</summary>
+        <ol class="steps">
+          <li>If your company approves Slack apps, ask your Slack administrator first. Tell them that messages to this bot control a signed-in browser on your work PC, and that its keys are kept encrypted on that PC.</li>
+          <li><label class="check"><input type="checkbox" id="slackAsMe" checked> <span>Gemini may also post messages <b>as me</b> in Slack. Each one still waits for my Allow. (Needs more permissions, so leave it out if your administrator objects.)</span></label></li>
+          <li>Copy the app text: <button id="slackCopy" class="ghost small">Copy app text</button> Then open <a href="https://api.slack.com/apps?new_app=1" target="_blank">api.slack.com/apps</a>, choose <b>Create New App</b>, <b>From a manifest</b>, your workspace, and paste it on the <b>JSON</b> tab.</li>
+          <li>On <b>Basic Information</b>, under <b>App-Level Tokens</b>, choose <b>Generate Token and Scopes</b>, add <span class="mono">connections:write</span> and paste the key here.
+            <div class="row"><input type="password" id="slackApp" placeholder="App-level key (xapp-…)" autocomplete="off"></div></li>
+          <li>On <b>Install App</b>, install it to your workspace, then paste the keys from that page.
+            <div class="row"><input type="password" id="slackBot" placeholder="Bot User OAuth Token (xoxb-…)" autocomplete="off"></div>
+            <div class="row" id="slackUserRow"><input type="password" id="slackUser" placeholder="User OAuth Token (xoxp-…)" autocomplete="off"></div></li>
+          <li><button id="slackConnect">Connect</button></li>
+        </ol>
+      </details>
+      <details><summary>▸ See the app text</summary><pre id="slackManifest" class="mono raw"></pre></details>
+    </section>
+
     <section>
       <h2>Connected folders</h2>
       <p class="muted">Gemini can read and upload any file on this computer you point it to (e.g. "the PDF in my Downloads"). Folders here are where it looks first when searching,

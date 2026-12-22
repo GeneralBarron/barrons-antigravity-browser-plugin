@@ -297,3 +297,43 @@ $('bmFolder').onchange = async () => {
   $('bmFolder').value = '';
 };
 $('bmDisconnect').onclick = () => saveSites(siteItems.filter((x) => x.from !== 'bookmarks'), { bookmarkFolder: null });
+
+// ---------- Slack (the keys go to the helper, which keeps them encrypted; this page never gets them back) ----------
+let slackState = {};
+function slackManifest() {
+  const asMe = $('slackAsMe').checked;
+  return JSON.stringify({
+    display_information: { name: APP.slice(0, 35), description: 'Controls the browser on my own PC. Private: works only for the person who set it up.' },
+    features: { app_home: { home_tab_enabled: false, messages_tab_enabled: true, messages_tab_read_only_enabled: false }, bot_user: { display_name: APP.slice(0, 80), always_online: false } },
+    oauth_config: { scopes: { bot: ['chat:write', 'im:history'], ...(asMe ? { user: ['chat:write', 'channels:read', 'groups:read', 'im:write', 'users:read'] } : {}) } },
+    settings: { event_subscriptions: { bot_events: ['message.im'] }, interactivity: { is_enabled: true }, org_deploy_enabled: false, socket_mode_enabled: true, token_rotation_enabled: false },
+  }, null, 2);
+}
+function drawSlack(r) {
+  if (!r || (r.error && r.on === undefined)) { $('slackState').innerHTML = `<span class="p err">${esc((r && r.error) || 'Could not reach the helper.')}</span>`; return; }
+  slackState = r;
+  const where = r.team ? ` (${esc(r.team)})` : '';
+  const text = !r.keys ? 'Not set up.' : !r.on ? `Off${where}.` : r.error ? `⚠ ${esc(r.error)}` : !r.connected ? 'Connecting…'
+    : !r.linked ? `Connected${where}, but not linked to you yet.` : `Connected${where}. ${r.canPost ? 'Gemini can also post as you, with your Allow.' : 'Posting as you is not set up.'}`;
+  $('slackState').innerHTML = `<span class="p">${text}</span>` + (r.keys ? `<button class="small${r.on ? ' ghost' : ''}" data-on="${r.on ? '' : '1'}">Turn ${r.on ? 'off' : 'on'}</button><button class="ghost small" data-forget="1">Remove keys</button>` : '');
+  $('slackCode').hidden = !r.code; $('slackPin').textContent = r.code || '';
+}
+const loadSlack = async () => drawSlack(await send('get_slack').catch(() => null));
+function drawManifest() { $('slackManifest').textContent = slackManifest(); $('slackUserRow').hidden = !$('slackAsMe').checked; }
+$('slackAsMe').onchange = drawManifest;
+$('slackCopy').onclick = async () => { await navigator.clipboard.writeText(slackManifest()); status('Copied. Paste it on the JSON tab in Slack.'); };
+$('slackState').onclick = async (e) => {
+  const d = e.target.dataset;
+  if (d.on !== undefined) drawSlack(await send('slack_on', { on: !!d.on }));
+  if (d.forget && confirm('Remove the Slack keys from this computer? You can set it up again later. To withdraw them in Slack too, delete the app at api.slack.com/apps.')) drawSlack(await send('slack_forget'));
+};
+$('slackConnect').onclick = async () => {
+  $('slackConnect').disabled = true; status('Checking the keys with Slack…');
+  const r = await send('slack_connect', { app: $('slackApp').value, bot: $('slackBot').value, user: $('slackAsMe').checked ? $('slackUser').value : '' }).catch((x) => ({ error: String(x) }));
+  $('slackConnect').disabled = false;
+  if (!r || (r.error && r.on === undefined)) return status((r && r.error) || 'Could not connect.', true);
+  ['slackApp', 'slackBot', 'slackUser'].forEach((id) => { $(id).value = ''; });
+  $('slackSetup').open = false; drawSlack(r); status(r.linked ? 'Connected.' : 'Connected. Now send the number to the bot.');
+};
+drawManifest(); loadSlack();
+setInterval(() => { if (!document.hidden && slackState.on) loadSlack(); }, 3000);

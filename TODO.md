@@ -138,3 +138,9 @@ Nothing below is built yet. Build in this order unless Andrew says otherwise.
       (?p=c%2F<conversation-id> when the conversation id is known - check whether the brain/<id> path in the app's
       tool calls or screenshot paths reveals it). Instance id from `agy remote-control status`.
     - Keep sends/submits/changes ALWAYS asking for app chats.
+
+## Slack control
+24. BUILT in 5.7.0. **Slack control** (Andrew, 2026-12-22): message a private Slack bot, the helper runs it in the browser. Still to check for real: a real
+    Slack workspace, a work network, whether Slack marks messages that other apps post in the user's name (`bot_id`/`app_id`; the helper skips those),
+    and that Antigravity really refuses `read_file` in a chat from Slack.
+    Left out on purpose: searching or reading Slack, files to or from Slack, alerts from Antigravity app chats, email.

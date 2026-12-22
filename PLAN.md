@@ -353,3 +353,20 @@ Two more passes over tokens and speed. The times compare 5.5.0 and 5.6.0 in real
 - The browser's "started debugging this browser" bar shows more often: also while Gemini waits for a page that is slow to fill in.
 - The work log (off unless you turned it on) also notes when each step started and whether it changed anything.
 - New download: the Autotest checks the installed plugin on your PC and writes a report without page text or names.
+
+## Version 5.7.0
+**New: Slack control** (off until you set it up in Settings > Slack)
+- Send your own private Slack bot a message, for example from your phone. Gemini does it in the browser on your PC and answers in the thread. A reply in the thread carries on, "stop" ends it.
+- Anything that sends, changes, buys or deletes shows **Allow** and **Don't allow** buttons in Slack. This always asks, also when your message said to do it. No answer within about 3 minutes means it isn't done.
+- Gemini can post in Slack as you, from any chat, if you allow it during setup. Every message asks first.
+
+**Safety**
+- The bot only takes orders from the person who linked it with the number in Settings, and only in their direct chat with it.
+- While Slack control is on, Slack's website is closed to Gemini in every chat. Otherwise a web page could talk it into approving things as you. Gemini also can't search or read Slack then. The Slack desktop and phone apps aren't affected.
+- Chats from Slack can't use files on your PC, and Antigravity connectors only read there.
+- The Slack keys are encrypted for your Windows account and stay on your PC.
+
+**Good to know**
+- Your PC must be awake and signed in, with Brave or Chrome open. Messages from while it was off aren't carried out later.
+- Your company may need to approve the Slack app. Settings > Slack has the text of the app to show your administrator.
+- Not tested yet: a real Slack workspace, and Slack messages with the real Gemini. Tested: a pretend Slack with a real browser. The Autotest checks whether your network lets the helper reach Slack.

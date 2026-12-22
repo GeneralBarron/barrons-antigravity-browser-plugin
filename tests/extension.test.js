@@ -543,6 +543,49 @@ module.exports = async function extensionTests() {
   const qa = await q;
   check('...and returns the answer to Gemini', qa.result && qa.result.answer === 'OPS', qa);
 
+  {
+    console.log(' Chat started from Slack, and Slack\'s website closed meanwhile');
+    const slackOn = (on) => WS.i.onmessage({ data: JSON.stringify({ type: 'slack_state', on, connected: on }) });
+    const slackTab = tabs.find((x) => x.id === 2);
+    slackOn(true); await settle();
+    check('the sidebar hears that Slack is connected', panelMsgs.some((m) => m.type === 'slack' && m.on && m.connected) && (await msg(A, { type: 'hello' })).slack.on);
+    const shut = /Slack's website is blocked/;
+    const tries = [['read_page', { tab_id: 2 }], ['click', { ref: 9, tab_id: 2 }], ['press_keys', { keys: ['Enter'], tab_id: 2 }], ['screenshot', { tab_id: 2 }], ['switch_tab', { tab_id: 2 }], ['open_url', { url: 'https://acme.slack.com/archives/D1', tab_id: 1 }],
+      ['open_url', { url: 'app.slack.com', tab_id: 1 }], ['new_tab', { url: 'https://acme.enterprise.slack.com' }], ['site_api', { url: 'https://app.slack.com/api/chat.postMessage', method: 'POST', body: {}, tab_id: 2 }]];
+    const open = []; for (const [cmd, args] of tries) if (!shut.test((await tool(A, cmd, args)).error || '')) open.push(cmd);
+    check('Slack\'s website can\'t be opened, read or used in any chat', !open.length, open);
+    inspect.point = { site: 'https://app.slack.com/x', category: null }; const px = await tool(A, 'click_at', { x: 5, y: 5, tab_id: 1 }); delete inspect.point;
+    check('...nor inside another page', shut.test(px.error || ''), px);
+    check('...other sites are not affected', !(await tool(A, 'read_page', { tab_id: 1 })).error && !ctx.isSlackSite('https://slack.com.example.org/') && ctx.isSlackSite('blob:https://app.slack.com/1') && ctx.isSlackSite('slack://channel?id=D1'));
+
+    local.settings.approveRisky = false; local.settings.siteRules = []; chrome.storage.onChanged.fire({ settings: { newValue: local.settings } }, 'local');
+    wsSent.length = 0; WS.i.onmessage({ data: JSON.stringify({ type: 'slack_prompt', tabId: 'slack-1', title: 'Email Kevin the Q4 numbers', text: 'Email Kevin the Q4 numbers and send it' }) });
+    await sleep(120);
+    const sent = wsSent.find((m) => m.type === 'prompt' && m.tabId === 'slack-1'), t = tabs[tabs.length - 1];
+    check('a message from Slack opens a background tab in a new group and goes to Gemini', sent && sent.text === 'Email Kevin the Q4 numbers and send it' && !t.active && t.groupId > -1 && wsSent.some((m) => m.type === 'slack_ready' && !m.error) && !wsSent.some((m) => m.type === 'warm'), wsSent);
+    inspect.click = { x: 1, y: 1, label: 'Send', category: 'send', details: { kind: 'email', recipients: ['Kevin'], subject: 'Q4', body: 'B'.repeat(3000) } };
+    let p = tool('slack-1', 'click', { ref: 5, tab_id: t.id, user_said: 'Email Kevin the Q4 numbers and send it' }); await sleep(60);
+    const asked = wsSent.find((m) => m.type === 'approval_remote' && m.tabId === 'slack-1'), cardS = shown('approval').pop();
+    check('everything risky asks in Slack, even with the user\'s words and with approvals switched off', !!asked && cardS.ev.inApp && cardS.ev.inSlack && /To: Kevin\nSubject: Q4/.test(asked.text), asked);
+    check('...and says how much of a long text isn\'t shown', /\(cut: 500 more characters\)/.test(asked.text));
+    cardS.seen = true; WS.i.onmessage({ data: JSON.stringify({ type: 'approval_answer', id: asked.id, allow: true }) });
+    check('a tap on Allow lets it go ahead', !(await p).error);
+    p = tool('slack-1', 'click', { ref: 5, tab_id: t.id }); await sleep(60); const c2 = shown('approval').pop(); c2.seen = true;
+    WS.i.onmessage({ data: JSON.stringify({ type: 'tool_cancel', tabId: 'slack-1' }) });
+    check('stopped while it asks: not done, and Slack is told to take the buttons away', !!(await p).error && wsSent.some((m) => m.type === 'approval_closed' && m.id === c2.ev.id && m.how));
+    check('ask_user points to the answer instead', /user replies in Slack/.test(((await tool('slack-1', 'ask_user', { question: 'Which?' })).result || {}).note || ''));
+    check('nothing can be typed into it from the sidebar', /This chat is in Slack/.test((await msg('slack-1', { type: 'prompt', text: 'x' })).events[0].text) && wsSent.filter((m) => m.type === 'prompt').length === 1);
+
+    p = tool(A, 'slack_send', { to: '#general', text: 'Running late', user_said: 'Email Kevin the Q4 numbers and send it' }); let card = await answer(true);
+    check('posting in Slack as the user always asks, in every chat', card.title === 'Send this Slack message as you?' && card.details.channel === '#general' && card.details.message === 'Running late' && !(await p).error);
+    p = tool(A, 'slack_send', { to: '#x', outside: true, text: 'Hi' }); card = await answer(false);
+    check('...says when outsiders can read it, and "no" means no', /outside your company/.test(card.details.channel) && /declined/.test((await p).error || ''));
+    slackOn(false); await settle();
+    check('switched off: Slack\'s website can be used again', !(await tool(A, 'read_page', { tab_id: 2 })).error);
+    local.settings.approveRisky = true; chrome.storage.onChanged.fire({ settings: { newValue: local.settings } }, 'local');
+    panelMsgs.length = 0;
+  }
+
   console.log(' History & icon');
   local.history = Array.from({ length: 55 }, (_, i) => ({ id: 'h' + i, title: 'chat ' + i, updated: i, events: [] }));
   await msg(A, { type: 'history_update', id: 'h0', pinned: true });          // the oldest chat

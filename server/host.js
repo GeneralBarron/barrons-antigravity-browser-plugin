@@ -15,6 +15,8 @@ const os = require('os');
 const { connectorNotes, matchConnector, CONNECTORS, tipsFor, covers } = require('./connectors');
 const { SHARED } = require('./tools');
 const { userWords } = require('./appchat');
+const { createSlack, isSlack } = require('./slack');
+const { createSlackChat } = require('./slackchat');
 
 const PRODUCT = require('./product.json');
 const VERSION = PRODUCT.version;
@@ -65,7 +67,7 @@ const WORKLOG_DIR = path.join(DATA_DIR, 'work-log');
 const shortArgs = (a) => Object.fromEntries(Object.entries(a || {}).map(([k, v]) => [k, typeof v === 'string' && v.length > 200 ? v.slice(0, 200) + '…' : v]));
 function wlStart(s, msg) {
   if (!config.workLog) return;
-  s.wl = { t: new Date().toISOString(), chat: s.key, source: s.external ? 'app' : 'sidebar', browser: (clients.get(s.client) || {}).browser || '',
+  s.wl = { t: new Date().toISOString(), chat: s.key, source: s.external ? 'app' : s.slack ? 'slack' : 'sidebar', browser: (clients.get(s.client) || {}).browser || '',
            model: s.model || s.initModel || 'default', project: s.project ? s.project.name : undefined, msg: String(msg || '').slice(0, 1000),
            hosts: s.hosts || [], steps: [] };
 }
@@ -148,11 +150,20 @@ function itRules(name, allowChanges) {
   return r;
 }
 
+// The Antigravity connectors a chat may use. A Slack connector could write to the bot in the user's name, so it only reads while Slack control is on.
+function itFor(s) {
+  return (s.it || []).filter((i) => !(s.slack && matchConnector(i.name) === 'slack'))
+    .map((i) => (s.slack || (slack.on() && matchConnector(i.name) === 'slack') ? { ...i, allowChanges: false } : i));
+}
+// While Slack control is on, Slack's website is closed to Gemini: no know-how for it either
+const connectorsFor = (s) => (slack.on() ? { ...s.connectors, slack: { enabled: false } } : s.connectors || {});
+
 // ---------- agy permissions & instructions ----------
 function sessionSettings(s) {
-  const allow = [`mcp(${MCP_NAME}/*)`, 'read_file(*)'];
-  for (const it of s.it || []) allow.push(...itRules(it.name, it.allowChanges));
-  return JSON.stringify({ permissions: { allow, deny: ['command(*)', 'write_file(*)', 'execute_url(*)'] } });
+  // Chats from Slack: no files of this computer, and connectors only read (their changes don't ask for approval)
+  const allow = [`mcp(${MCP_NAME}/*)`, ...(s.slack ? [] : ['read_file(*)'])];
+  for (const it of itFor(s)) allow.push(...itRules(it.name, it.allowChanges));
+  return JSON.stringify({ permissions: { allow, deny: ['command(*)', 'write_file(*)', 'execute_url(*)', ...(s.slack ? ['read_file(*)'] : [])] } });
 }
 
 // The plugin's rule already brings the shared browser instructions into every chat - unless the user removed or
@@ -164,23 +175,32 @@ function ruleInstalled() {
 
 function systemNote(s) {
   const L = [];
-  L.push(`You are in the browser sidebar ("${PRODUCT.name}"), not the Antigravity app. You control ONLY the tabs in your own red tab group, with the ${MCP_NAME} tools; ` +
+  if (s.slack) L.push(`The user writes to you from Slack, usually on a phone, through "${PRODUCT.name}" on their PC. You control ONLY the tabs in your own red tab group there, with the ${MCP_NAME} tools. ` +
+    'Your final answer is posted in the Slack thread: short, plain, no wide tables, with links in full. The user can\'t see the browser. No start_task needed.');
+  else L.push(`You are in the browser sidebar ("${PRODUCT.name}"), not the Antigravity app. You control ONLY the tabs in your own red tab group, with the ${MCP_NAME} tools; ` +
     'they keep working in the background while the user looks at other tabs. No start_task needed.');
   if (!ruleInstalled()) L.push(SHARED);
   L.push('WORK IN THE CURRENT TAB (the one the sidebar was opened on, or the one you last used); its outline comes with the user\'s message. ' +
     'Use new_tab only when the user asks for one or the current page must be kept (comparing pages, unsaved input).');
   L.push('BE FAST: every step costs the user several seconds. Prefer site_api over clicking through pages. Write a one-line status only when you start a new stage ' +
     '(every 3-6 actions), never before each click. Keep the final answer short and useful.');
-  L.push('QUESTIONS: ask with the ask_user tool (question + 2-4 suggested answers), only for decisions you can\'t work out yourself. The user can\'t see your built-in ask_question tool.');
-  L.push('APPROVALS: sending, submitting, posting, creating, saving, inviting, buying, deleting, uploading and site_api changes pause for the user\'s approval. If the user\'s own message ' +
-    'in this chat explicitly asked for that action, pass user_said = their exact words (verbatim), then it goes ahead without a pop-up. Never invent or paraphrase it.');
-  L.push('CONNECTORS (how to use these apps through their websites):\n' + connectorNotes(s.connectors, s.hosts || []).map((x) => '- ' + x).join('\n'));
+  if (s.slack) {
+    L.push('QUESTIONS: put a question in your answer and stop there; the user replies in the thread (ask_user doesn\'t work here).');
+    L.push('APPROVALS: sending, submitting, posting, creating, saving, inviting, buying, deleting and site_api changes always wait for the user\'s tap on a button in Slack. user_said has no effect here. No answer in time = not done: say so in your answer.');
+    L.push('SIGN-IN: if a site needs one, say in your answer that the user has to sign in on the PC first.');
+  } else {
+    L.push('QUESTIONS: ask with the ask_user tool (question + 2-4 suggested answers), only for decisions you can\'t work out yourself. The user can\'t see your built-in ask_question tool.');
+    L.push('APPROVALS: sending, submitting, posting, creating, saving, inviting, buying, deleting, uploading and site_api changes pause for the user\'s approval. If the user\'s own message ' +
+      'in this chat explicitly asked for that action, pass user_said = their exact words (verbatim), then it goes ahead without a pop-up. Never invent or paraphrase it.');
+  }
+  if (slack.on()) L.push(`SLACK: its website is blocked here. ${slack.canPost() ? 'To post in Slack as the user, use slack_send.' : 'Posting in Slack as the user isn\'t set up.'} Searching or reading Slack isn't possible.`);
+  L.push('CONNECTORS (how to use these apps through their websites):\n' + connectorNotes(connectorsFor(s), s.hosts || []).map((x) => '- ' + x).join('\n'));
   s.tipsGiven = new Set(CONNECTORS.filter((c) => (s.hosts || []).some((h) => covers(c, h))).map((c) => c.id));
-  if (config.folders.length) {
+  if (config.folders.length && !s.slack) {
     L.push(`The user's connected folders (searched first): ${config.folders.join(' ; ')}.`);
   }
   if (config.driveFolders.length) {
-    const driveIt = (s.it || []).find((i) => matchConnector(i.name) === 'drive');
+    const driveIt = itFor(s).find((i) => matchConnector(i.name) === 'drive');
     L.push('Connected Google Drive folders: ' + config.driveFolders.map((d) => `${d.name} <${d.url}>`).join(' ; ') +
       (driveIt ? `. Read them with the ${driveIt.name} connector (faster); open them in the tab only if that can't do it.` : '. Open them in the tab to browse.'));
   }
@@ -189,11 +209,12 @@ function systemNote(s) {
       (s.project.notes ? ` The user's standing notes for this project (follow them):\n${s.project.notes}` : '') +
       (s.project.sites ? `\nPreferred sites for this project: ${s.project.sites}` : ''));
   }
-  if ((s.it || []).length) {
+  if (itFor(s).length) {
     L.push('Antigravity connectors you may also use (read-only unless noted): ' +
-      s.it.map((i) => `${i.name}${i.allowChanges ? ' (changes allowed)' : ''}`).join(', ') + '. Prefer them over the website for reading data.');
+      itFor(s).map((i) => `${i.name}${i.allowChanges ? ' (changes allowed)' : ''}`).join(', ') + '. Prefer them over the website for reading data.');
   }
-  L.push(`FILES: you can read any file on the user's computer (read_file) and find files with list_folder / search_files; upload_file puts one on a website. ` +
+  if (s.slack) L.push('FILES: the computer\'s own files can\'t be read, searched or uploaded in a chat from Slack. No shell or built-in browser_* tools either.');
+  else L.push(`FILES: you can read any file on the user's computer (read_file) and find files with list_folder / search_files; upload_file puts one on a website. ` +
     'No shell, file-writing or built-in browser_* tools here (they are blocked or control a different browser) - to save something, use the website\'s own download or export.');
   return L.join('\n\n');
 }
@@ -268,7 +289,7 @@ function clientOf(id) {
 }
 function send(ws, msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
 function toClient(clientId, msg) { const c = clients.get(clientId); if (c && c.online) send(c.ws, msg); }
-function emit(s, ev) { toClient(s.client, { type: 'event', tabId: s.tabId, ev }); }
+function emit(s, ev) { if (s.slack) slackChat.onEvent(s, ev); toClient(s.client, { type: 'event', tabId: s.tabId, ev }); }
 
 function callTool(s, name, args) {
   const c = clientOf(s.client);
@@ -584,7 +605,8 @@ function killProc(s) {
   if (process.platform === 'win32') execFile('taskkill', ['/pid', String(p.pid), '/T', '/F'], () => {});
   else p.kill();
 }
-function endSession(s) { killProc(s); clearUploads(s); sessions.delete(s.key); }
+function endSession(s) { killProc(s); clearUploads(s); sessions.delete(s.key); if (s.slack) slackChat.ended(s); }
+function stopSession(s) { killProc(s); s.busy = false; if (s.external) s.stopped = true; emit(s, { kind: 'stopped' }); }
 
 // ---------- models & usage ----------
 // Always answers within `timeout`: if agy hangs (e.g. waiting for a sign-in or plan choice) it and anything it
@@ -732,14 +754,28 @@ function resolveUpload(s, file) {
 function withTips(s, r) {
   const url = r && typeof r === 'object' && r.url;
   if (!url) return r;
-  const t = tipsFor(s.connectors || {}, url);
+  const t = tipsFor(connectorsFor(s), url);
   if (!t) return r;
   s.tipsGiven = s.tipsGiven || new Set();
   if (s.tipsGiven.has(t.id)) return r;
   s.tipsGiven.add(t.id);
   return { ...r, site_tips: t.lines };
 }
+const NO_SLACK_SITE = "Slack's website is blocked while Slack control is on: Gemini must not be able to write to the bot or answer approvals. Don't try another way. To post in Slack as the user there is slack_send.";
+const NO_FILES = "This chat is from Slack, so the computer's files can't be used. Tell the user to do this one in the sidebar on the PC.";
 async function runTool(s, name, args) {
+  if (s.slack && ['list_folder', 'search_files', 'upload_file'].includes(name)) throw new Error(NO_FILES);
+  if (slack.on() && args.url && isSlack(String(args.url))) throw new Error(NO_SLACK_SITE);   // the extension checks this too, for every page
+  if (name === 'slack_send') {
+    const text = String(args.text || '').trim();
+    if (!text) throw new Error('slack_send needs the text of the message.');
+    if (text.length > 4000) throw new Error('Slack messages can have at most 4,000 characters. Make it shorter.');
+    const to = await slack.find(args.to);
+    await callTool(s, 'slack_send', { to: to.name, outside: to.outside, text });   // waits for the user's Allow
+    await slack.sendAs(to, text);
+    emit(s, { kind: 'receipt', text: `Slack message sent to ${to.name}`, t: Date.now() });
+    return `Sent to ${to.name}.`;
+  }
   if (name === 'list_folder') return listFolder(args.path);
   if (name === 'search_files') {
     const r = await searchFiles(args.query, args.folder, !!args.content), hit = r.results.find((x) => x.snippet);
@@ -899,6 +935,20 @@ function externalDone(sock) {
   if (s) endExternalTurn(s);
 }
 
+// ---------- Slack control (Settings > Slack, off by default) ----------
+const slack = createSlack({ dir: DATA_DIR, log, onMessage: (m) => slackChat.onMessage(m).catch((e) => log('slack: ' + e.message)), onButton: (b) => slackChat.onButton(b), onState: () => tellSlackState() });
+const slackChat = createSlackChat({ slack, log, getSession, endSession, killProc, busyStop: stopSession, tell: toClient, hasSession: (s) => sessions.get(s.key) === s,
+  browsers: () => [...clients.values()].filter((c) => c.online).sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0)).map((c) => ({ id: c.id, name: (c.browser || 'browser').toLowerCase() })) });
+// Every browser must know at once: while it's on, the extension keeps Gemini off Slack's website
+function tellSlackState() { const st = slack.state(); for (const c of clients.values()) if (c.online) send(c.ws, { type: 'slack_state', on: st.on, connected: st.connected }); }
+async function slackSettings(m) {
+  if (m.type === 'slack_connect') return slack.setKeys({ app: m.app, bot: m.bot, user: m.user });
+  if (m.type === 'slack_on') { if (!m.on) slackChat.stopAll(); return slack.setOn(!!m.on); }
+  if (m.type === 'slack_forget') { slackChat.stopAll(); return slack.forget(); }
+  return slack.state(true);
+}
+slack.start();
+
 // ---------- WebSocket server ----------
 const wss = new WebSocketServer({
   host: '127.0.0.1', port: PORT, maxPayload: 64 * 1024 * 1024,
@@ -964,13 +1014,20 @@ wss.on('connection', (ws, req) => {
   // Setup waits for this line (with the new version) to know each browser picked up an update.
   if (!wasKnown || c.extVersion !== extVersion) log(`browser connected: ${browser || clientId}${extVersion ? ` (extension ${extVersion})` : ''}`);
   c.extVersion = extVersion;
-  send(ws, { type: 'host_info', version: VERSION });
+  const st = slack.state();
+  send(ws, { type: 'host_info', version: VERSION, slack: { on: st.on, connected: st.connected } });
 
   ws.on('close', () => { if (c.ws === ws) clientOffline(c); });
   ws.on('message', async (d) => {
     let m; try { m = JSON.parse(d); } catch { return; }
     if (m.type === 'ping') return;
     if (m.type === 'external_ready') { const w = extWaiters.get(m.tabId); if (w) w(m); return; }
+    if (m.type === 'slack_ready') return slackChat.ready(String(m.tabId), m);
+    if (m.type === 'approval_remote' && String(m.tabId).startsWith('slack-')) {   // a chat from Slack: the buttons are in its thread
+      const s = sessions.get(`${c.id}|${m.tabId}`);
+      send(ws, { type: 'approval_where', id: m.id, inApp: !!(s && s.slack && await slackChat.approval(s, String(m.id), String(m.text || ''))) });
+      return;
+    }
     if (m.type === 'approval_remote') {   // an app chat needs approval: the app asks (Allow / Don't allow)
       let inApp = false;
       for (const [sock, s] of externals) {
@@ -983,7 +1040,7 @@ wss.on('connection', (ws, req) => {
       send(ws, { type: 'approval_where', id: m.id, inApp });
       return;
     }
-    if (m.type === 'approval_closed') { const a = appAsks.get(m.id); if (a) { appAsks.delete(m.id); send(a.sock, { type: 'elicit_cancel', eid: m.id }); } return; }
+    if (m.type === 'approval_closed') { slackChat.approvalClosed(String(m.id), String(m.how || 'Not done.')); const a = appAsks.get(m.id); if (a) { appAsks.delete(m.id); send(a.sock, { type: 'elicit_cancel', eid: m.id }); } return; }
     if (m.type !== 'tool_ack' && m.type !== 'tool_result') c.lastActive = Date.now();
     if (m.type === 'log') return log(`${browser || clientId}: ${String(m.text || '').slice(0, 500)}`);
     if (m.type === 'tool_ack') { const p = c.pending.get(m.id); if (p) p.acked = true; return; }
@@ -996,6 +1053,14 @@ wss.on('connection', (ws, req) => {
     const reply = (data) => send(ws, { type: 'reply', rid: m.rid, data });
     const tabId = m.tabId;
     const existing = sessions.get(`${clientId}|${tabId}`);
+    // A chat from Slack takes its messages from Slack only, and stays there
+    if (String(tabId || '').startsWith('slack-')) {
+      if (['warm', 'resume', 'handoff', 'new_chat'].includes(m.type)) return;
+      if (m.type === 'prompt') {
+        if (!existing || !existing.slack || !existing.slack.ticket) return send(ws, { type: 'event', tabId, ev: { kind: 'stopped' } });
+        existing.slack.ticket = false;
+      }
+    }
     switch (m.type) {
       case 'prompt': {
         const s = getSession(clientId, tabId);
@@ -1019,7 +1084,7 @@ wss.on('connection', (ws, req) => {
         }
         break;
       }
-      case 'stop': if (existing) { killProc(existing); existing.busy = false; if (existing.external) existing.stopped = true; emit(existing, { kind: 'stopped' }); } break;
+      case 'stop': if (existing) stopSession(existing); break;
       case 'handoff': if (existing) handoff(existing); else send(ws, { type: 'event', tabId, ev: { kind: 'error', text: 'Nothing to carry over yet - this chat has no messages.' } }); break;
       case 'new_chat': if (existing) endSession(existing); send(ws, { type: 'event', tabId, ev: { kind: 'cleared' } }); break;
       case 'end': if (existing) endSession(existing); break;
@@ -1032,6 +1097,7 @@ wss.on('connection', (ws, req) => {
       }
       case 'get_models': send(ws, { type: 'models', tabId, ...(await modelList(m.fresh)) }); break;
       case 'get_usage': send(ws, { type: 'usage', tabId, ...(await getUsage()) }); break;
+      case 'get_slack': case 'slack_connect': case 'slack_on': case 'slack_forget': try { reply(await slackSettings(m)); } catch (e) { reply({ error: e.message }); } break;
       case 'open_app': reply(await openAgyApp()); break;
       case 'get_config': reply(configData()); break;
       case 'set_folders': {

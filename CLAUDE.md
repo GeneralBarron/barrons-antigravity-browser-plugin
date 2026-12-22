@@ -15,10 +15,11 @@ Read `README.md` (architecture) and `PLAN.md` (what each version added). The to-
   `agy --input-format stream-json --output-format stream-json --settings <perms>` per chat. Memory, skills, config,
   log rotation, screenshot clean-up. `server/server.js` - MCP relay agy launches as server `auto-browser`.
   `server/connectors.js` - website know-how for Gmail/Calendar/Meet/Drive/Jira/Confluence/NetSuite/Slack/Miro.
+  `server/slack.js` (connection, keys, linking, posting) and `server/slackchat.js` (messages to chats, approval buttons, answers) - Slack control.
   `server/appchat.js` - finds what the user typed in an Antigravity app chat (for "you asked for it").
 - `installer/` - `installer.ps1` + `stub.cmd` -> `build.py` makes `dist/<name> Setup.cmd` (self-extracting, no admin,
   installs to %LOCALAPPDATA%\<product.json folder>). `sync.py` copies product.json everywhere (build runs it).
-- `tests/` - `node tests/run.js` (simulated browser + fake agy; 301 checks). Must pass before every release.
+- `tests/` - `node tests/run.js` (simulated browser + fake agy + pretend Slack; about 380 checks). Must pass before every release.
 - `installer/autotest.js` + `autotest.cmd` -> `dist/Autotest <name>.cmd`: tests an installed copy on a computer without Claude or developer
   tools. Writes a report to the desktop for the user to paste back; the report must never hold page text, answers, addresses or names.
   After installing a release here, run `node tests/smoke.js` (real browsers + real agy, ~2 small tasks).
@@ -48,6 +49,11 @@ Read `README.md` (architecture) and `PLAN.md` (what each version added). The to-
   connector asks once (5.5, Andrew: a page could trick it into passing the file on). App chats: the helper can't see the app's own file reads.
 - A chat stays where it started: sidebar chats approve in the sidebar; Antigravity-app chats approve in the app (MCP elicitation
   Allow / Don't allow) and the sidebar card is read-only (buttons only if the app can't ask).
+- Slack control (5.7, Andrew, off by default): chats from Slack approve in Slack, by button only. Everything risky asks there: `user_said` and
+  "Ask me before risky actions" off have no effect. No local files, connectors read only. Only the linked user's own typed messages in the bot's DM count.
+  While it's on, Slack's website is closed to Gemini in EVERY chat, in code (`slackClosed` in background.js and the helper): signed in as the user, a page could
+  talk it into ordering the bot or pressing Allow. `slack_send` posts as the user through Slack's API, asks every time, and never writes to the bot.
+  Keys are encrypted with Windows DPAPI in `slack.json`; never log keys or messages, never commit any.
 - One store for memory, skills, company workflows and company sites, in Antigravity's own files (server/store.js):
   `~/.gemini/config/rules/abp-memory.md`, `abp-sites.md`, `~/.gemini/config/skills/abp-*`. Shared by the app and sidebar chats.
 - Work in background tabs (no focus stealing) unless the chat's "Show tab" is on.

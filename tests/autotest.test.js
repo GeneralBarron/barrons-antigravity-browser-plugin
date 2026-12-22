@@ -66,6 +66,7 @@ const LOG = [{ t: '2026-12-01T10:00:00.000Z', source: 'app', browser: 'brave', m
   { t: '2026-12-01T11:00:00.000Z', source: 'app', browser: 'brave', steps: [S('open_url', { url: 'http://localhost:5000/simple' }, 1, 1)] }];
 
 module.exports = async function () {
+  const slackSite = http.createServer((q, s) => s.end('{"ok":true}')); await new Promise((r) => slackSite.listen(0, '127.0.0.1', r)); const slackAt = `127.0.0.1:${slackSite.address().port}`;
   const P = JSON.parse(fs.readFileSync(path.join(ROOT, 'product.json'), 'utf8')), made = [];
   const runs = async (extra) => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'abp-autotest-')), data = path.join(tmp, 'data'), desk = path.join(tmp, 'desk'); made.push(tmp);
@@ -75,7 +76,7 @@ module.exports = async function () {
     fs.writeFileSync(fake, FAKE); fs.writeFileSync(js, fs.readFileSync(SOURCE, 'utf8').replace('{{VERSION}}', P.version));
     const port = 20000 + Math.floor(Math.random() * 20000);
     const env = { ...process.env, HOME: tmp, USERPROFILE: tmp, GB_PORT: String(port), GB_DATA_DIR: data, GB_AGY: fake, GB_AGY_CONFIG_DIR: path.join(tmp, 'conf'), FAKE_RELAY: path.join(ROOT, 'server', 'server.js'),
-      GB_CHECK_SERVER: path.join(ROOT, 'server'), GB_DESKTOP: desk, GB_CHECK_QUIET: '1', GB_CHECK_REPS: '1', GB_CHECK_ANSWERS: 'acme-secret.atlassian.net notasite||n|s', ...extra };
+      GB_CHECK_SERVER: path.join(ROOT, 'server'), GB_DESKTOP: desk, GB_CHECK_QUIET: '1', GB_CHECK_REPS: '1', GB_SLACK_API: `http://${slackAt}/api`, GB_SLACK_LINK: `ws://${slackAt}/link`, GB_CHECK_ANSWERS: 'acme-secret.atlassian.net notasite||n|s', ...extra };
     const host = spawn(process.execPath, [path.join(ROOT, 'server', 'host.js')], { env });
     let ws;
     for (let i = 0; i < 40 && !ws; i++) {
@@ -112,8 +113,9 @@ module.exports = async function () {
     let data = null; try { data = JSON.parse(text.split('for Claude:')[1].trim()); } catch {}
     check('autotest: the numbers can be read by a program', !!data && data.log.steps === 7 && data.tasks.length === 10 && data.tasks.every((t) => t.done === !/order lines|message box/.test(t.name)) && data.sites.length === 1);
     check('autotest: the report has no page text, answers, addresses or names', text.length > 500 && !/SECRETANSWER|private|jane|acme-secret|https?:|\.pdf/i.test(text) && !text.includes(os.userInfo().username), text);
+    check('autotest: Slack control - keys, network, and skipped as long as it isn\'t set up', has(/OK {3}Windows can encrypt/) && has(/OK {3}the helper can reach Slack/) && has(/OK {3}\.\.\.and can open the kind/) && has(/SKIP the bot itself {2}-> not set up yet/), text);
     check('autotest: no quota - Gemini tasks are skipped, not failed', /SKIP all Gemini tasks/.test(two.text) && /SKIP approvals in the app/.test(two.text) && !/FAIL a sidebar chat/.test(two.text), two.out.slice(-1200));
     check('autotest: reading tool descriptions is noted', /steps: view_file\(description\), start_task, open_url/.test(three.text), three.out.slice(-1200));
   } catch (e) { check('autotest tests ran without crashing', false, e.stack); }
-  finally { await sleep(300); for (const t of made) try { fs.rmSync(t, { recursive: true, force: true }); } catch {} }
+  finally { slackSite.close(); await sleep(300); for (const t of made) try { fs.rmSync(t, { recursive: true, force: true }); } catch {} }
 };

@@ -29,6 +29,7 @@ const questions = {};       // id -> { key, resolve, timer }
 const openPanels = {};      // tabId -> number of open sidebar pages on that tab
 const DEFAULT_SETTINGS = { approveRisky: true, autoApproveExplicit: true, inputMode: 'real', siteRules: [], connectors: {}, it: {} };
 let settings = { ...DEFAULT_SETTINGS };
+let slackUp = false, slackOn = false;       // Slack control (Settings > Slack), told by the helper
 let clientId = null;
 const newSid = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const hasGroup = (s) => s && s.groupId != null && s.groupId !== -1;
@@ -130,7 +131,7 @@ async function startSession(tab, sid) {
   sessions[sid] = s;
   bound.add(sid);
   // Speed: start Gemini now, while the user types, instead of when the first message is sent (~1.5 s).
-  if (!sid.startsWith('app-')) chrome.storage.local.get('model').then((p) => toHost({ type: 'warm', tabId: sid, model: p.model || '', it: itChosen() })).catch(() => {});
+  if (!/^(app|slack)-/.test(sid)) chrome.storage.local.get('model').then((p) => toHost({ type: 'warm', tabId: sid, model: p.model || '', it: itChosen() })).catch(() => {});
   grouping.add(tab.id);
   try {
     s.groupId = await groupNewTab(tab);
@@ -163,6 +164,27 @@ async function startExternal(sid, title) {
     toHost({ type: 'external_ready', tabId: sid });
   } catch (e) {
     toHost({ type: 'external_ready', tabId: sid, error: String((e && e.message) || e) });
+  }
+}
+
+// A message from Slack: a new chat in its own background group, or the next message in one that's open. The helper only
+// takes a message for such a chat when Slack sent one, so nothing typed or made up here can pass for the user's.
+async function slackPrompt(sid, m) {
+  try {
+    if (!sessions[sid]) {
+      const w = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+      const tab = await chrome.tabs.create({ ...(w ? { windowId: w.id } : {}), url: 'about:blank', active: false });
+      await startSession(tab, sid);
+      const s = sessions[sid];
+      s.slack = true; s.title = shortName(m.title || m.text);
+      record(sid, { kind: 'notice', text: 'Started from Slack - the chat and its approvals are there. This panel just shows what it does in this tab group.', t: Date.now() });
+    }
+    const p = await chrome.storage.local.get(['model', 'effort']);
+    const r = await submit(sid, { text: m.text, model: p.model || '', effort: p.effort || '' });
+    for (const ev of r.events) toPanel(sid, { type: 'event', ev });
+    toHost({ type: 'slack_ready', tabId: sid });
+  } catch (e) {
+    toHost({ type: 'slack_ready', tabId: sid, error: String((e && e.message) || e) });
   }
 }
 
@@ -288,22 +310,23 @@ function approve(key, req) {
     const id = 'a' + Date.now() + Math.random().toString(36).slice(2, 6);
     const timer = setTimeout(() => finishApproval(id, { allow: false, timeout: true }), answerTime(key));
     approvals[id] = { key, resolve, timer, req };
-    const app = !!(sessions[key] && sessions[key].external);
+    const s = sessions[key] || {}, app = !!(s.external || s.slack);   // Slack chats are approved in Slack in the same way
     // Chats started in the Antigravity app are approved in the app (Allow / Don't allow). The sidebar shows the
     // card read-only, and only gets buttons if the app can't ask (helper answers with approval_where).
-    pushEvent(key, { kind: 'approval', id, ...req, ...(app ? { inApp: true } : {}) });
-    if (app) toHost({ type: 'approval_remote', tabId: key, id, text: approvalText(req) });
-    setGroupState(key, app ? 'waiting for you in the app' : 'needs approval');
+    pushEvent(key, { kind: 'approval', id, ...req, ...(app ? { inApp: true } : {}), ...(s.slack ? { inSlack: true } : {}) });
+    if (app) toHost({ type: 'approval_remote', tabId: key, id, text: approvalText(req, s.slack ? 2500 : 400) });
+    setGroupState(key, s.slack ? 'waiting for you in Slack' : app ? 'waiting for you in the app' : 'needs approval');
     sessionTabs(key).then((tabs) => tabs.forEach((t) => chrome.action.setBadgeText({ tabId: t.id, text: '!' }).catch(() => {})));
   });
 }
-function approvalText(req) {
-  const d = req.details || {};
+function approvalText(req, max) {
+  const d = req.details || {}, cut = (t) => (String(t).length > max ? `${String(t).slice(0, max)}…\n(cut: ${String(t).length - max} more characters)` : String(t));
   const lines = [req.title || 'Allow this?', req.detail || ''];
   if (d.recipients && d.recipients.length) lines.push('To: ' + [].concat(d.recipients).join(', '));
+  if (d.kind === 'slack' && d.channel) lines.push('To: ' + d.channel);
   if (d.subject) lines.push('Subject: ' + d.subject);
-  if (d.body) lines.push(String(d.body).slice(0, 400));
-  if (d.message) lines.push(String(d.message).slice(0, 400));
+  if (d.body) lines.push(cut(d.body));
+  if (d.message) lines.push(cut(d.message));
   (d.lines || []).forEach((l) => lines.push(Array.isArray(l) ? `${l[0]}: ${l[1]}` : String(l)));
   return lines.filter(Boolean).join('\n');
 }
@@ -312,7 +335,7 @@ function finishApproval(id, res) {
   if (!a) return;
   clearTimeout(a.timer);
   delete approvals[id];
-  if (sessions[a.key] && sessions[a.key].external) toHost({ type: 'approval_closed', id });
+  if (sessions[a.key] && (sessions[a.key].external || sessions[a.key].slack)) toHost({ type: 'approval_closed', id, how: res.allow ? 'Allowed on your PC.' : res.timeout ? 'No answer in time, so it was not done.' : 'Not done.' });
   pushEvent(a.key, { kind: 'approval_done', id, allow: !!res.allow, timeout: !!res.timeout, dismissed: !!res.dismissed });
   setGroupState(a.key, sessions[a.key] ? 'working' : '');
   markTabs(a.key);
@@ -396,10 +419,13 @@ function explicitlyRequested(key, quote, details, category = 'send') {
   return true;
 }
 
+const fromSlack = (key) => !!(sessions[key] && sessions[key].slack);
 // Decide what happens before a risky action. category: send | purchase | delete | upload | null
 async function gateAction(key, category, info, userSaid, where, extra = {}) {
   if (!category) return { auto: false, asked: false };
-  if (!settings.approveRisky) return { auto: false, asked: false };
+  // From Slack everything asks, whatever the settings say: words are no proof of who holds the phone
+  if (fromSlack(key)) { extra = { ...extra, chatOption: false, allowed: false }; userSaid = null; }
+  else if (!settings.approveRisky && !extra.must) return { auto: false, asked: false };
   // "you said it": any kind of action (send, buy, delete, upload) goes ahead if the user's own message asked for exactly that
   if (userSaid && explicitlyRequested(key, userSaid, info.details, category)) return { auto: true, asked: false };
   if (category === 'send' && extra.allowed) return { auto: true, asked: false };
@@ -407,6 +433,7 @@ async function gateAction(key, category, info, userSaid, where, extra = {}) {
   const r = await approve(key, { title, detail: where, details: info.details, category, box: extra.box, chatOption: !!extra.chatOption,
                                  chatLabel: extra.chatLabel, button: extra.button || (category === 'send' ? buttonText(info.label) : 'Allow') });
   if (!r.allow && r.dismissed) throw new Error('The user closed the approval prompt without answering, so it was not done. Ask them in the chat whether to try again - do not retry on your own.');
+  if (!r.allow && r.timeout && fromSlack(key)) throw new Error('No answer from the user in time, so it was not done. Say so in your answer and stop; when they reply in Slack that they want it, do it again - it asks again.');
   if (!r.allow) throw new Error(r.timeout ? 'No answer from the user in time, so it was not done. Ask the user in the chat. When they ask for it in words (like "yes, send it to Pat"), try again with those words as user_said.' : 'The user declined this action. Do not retry it - tell the user.');
   return { auto: false, asked: true, forChat: !!r.forChat };
 }
@@ -432,7 +459,12 @@ function receipt(key, category, info, where, auto) {
 }
 
 const hostOf = (url) => { try { return new URL(url).hostname.toLowerCase(); } catch { return ''; } };
+// While Slack control is on, all of Slack's website is closed to Gemini, in every chat: signed in as the user it could
+// give the bot orders or press Allow there (a web page may try to talk it into that).
+function isSlackSite(url) { return /^slack:/i.test(url || '') || /(^|\.)slack(-gov)?\.com\.?$/.test(hostOf(String(url || '').replace(/^(blob|filesystem|view-source):/i, ''))); }
+const slackClosed = (url) => slackOn && isSlackSite(url);
 function siteRule(url) {
+  if (slackClosed(url)) return 'never';
   const h = hostOf(url);
   if (!h) return 'allow';
   for (const r of settings.siteRules || []) {
@@ -442,13 +474,14 @@ function siteRule(url) {
   return 'allow';
 }
 async function checkSite(key, url, doing) {
+  if (slackClosed(url)) throw new Error("Slack's website is blocked while Slack control is on: Gemini must not be able to write to the bot or answer approvals. Don't try another way. To post in Slack as the user there is slack_send.");
   if (!/^https?:/i.test(url || '')) return;
   const rule = siteRule(url), h = hostOf(url), s = sessions[key];
   if (rule === 'never') throw new Error(`The user has blocked ${h} in settings - you can't use that site.`);
   if (rule === 'ask' && s && !s.allowedSites.includes(h)) {
-    const r = await approve(key, { title: `Let Gemini use ${h}?`, detail: `${doing} (this site is set to "Ask first")`, chatOption: true });
+    const r = await approve(key, { title: `Let Gemini use ${h}${fromSlack(key) ? ' in this chat' : ''}?`, detail: `${doing} (this site is set to "Ask first")`, chatOption: !fromSlack(key) });
     if (!r.allow) throw new Error(r.timeout ? 'No answer from the user, so the site was not used.' : `The user did not allow using ${h}. Do not retry.`);
-    if (r.forChat) { s.allowedSites.push(h); saveState(); }
+    if (r.forChat || fromSlack(key)) { s.allowedSites.push(h); saveState(); }
   }
 }
 // Gemini may read files on this computer. If it did in this chat, a web page could try to talk it into passing the
@@ -456,7 +489,7 @@ async function checkSite(key, url, doing) {
 // site that isn't one of the user's own (work sites, built-in connectors) asks once. guard = { file, trusted } (helper).
 async function checkLeak(key, url, guard) {
   const s = sessions[key], h = hostOf(url);
-  if (!guard || !s || !h || !settings.approveRisky) return;
+  if (!guard || !s || !h || (!settings.approveRisky && !s.slack)) return;
   if ((guard.trusted || []).some((t) => h === t || h.endsWith('.' + t)) || (s.leakOk || []).includes(h)) return;
   // the user's own words name both the file and the site: that is the task
   const said = userTexts(key).join(' \n '), stem = norm(guard.file).replace(/\.[a-z0-9]{1,5}$/, '');
@@ -511,7 +544,13 @@ async function connect() {
     await ready;
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.type === 'reply') { const w = hostWaiters[m.rid]; if (w) { delete hostWaiters[m.rid]; w(m.data); } return; }
-    if (m.type === 'host_info') return reloadIfUpdated(m.version);
+    if (m.type === 'host_info' || m.type === 'slack_state') {
+      const st = m.type === 'slack_state' ? m : m.slack || {};
+      slackOn = !!st.on; slackUp = !!st.connected;
+      for (const t of bound) toPanel(t, { type: 'slack', on: slackOn, connected: slackUp });
+      return m.type === 'host_info' ? reloadIfUpdated(m.version) : undefined;
+    }
+    if (m.type === 'slack_prompt') return slackPrompt(String(m.tabId), m);
     if (m.type === 'external_start') return startExternal(String(m.tabId), m.title);
     if (m.type === 'approval_answer') return finishApproval(String(m.id), { allow: !!m.allow, dismissed: !!m.dismissed, viaApp: true });
     if (m.type === 'approval_where') {   // the app couldn't ask: let the sidebar card take the answer
@@ -562,6 +601,38 @@ setInterval(connect, 3000);
 connect();
 
 // ---------- messages from the sidebar & settings page ----------
+// A message from the user (sidebar or Slack) on its way to Gemini. Returns what the sidebar shows for it.
+async function submit(key, msg) {
+  const s = sessions[key];
+  if (!s) return { events: [{ kind: 'error', text: 'This chat has ended (its tab group was closed). Click the extension icon on a tab to start a new one.' }] };
+  if (!s.historyId) s.historyId = 'h' + Date.now();
+  const tabs = await sessionTabs(key);
+  const cur = tabs.find((t) => t.id === s.active) || tabs[0] || {};
+  const hosts = [...new Set(tabs.map((t) => hostOf(t.url)).filter(Boolean))];
+  const tab = { title: cur.title, url: cur.url, hosts, group: tabs.map((t) => `${t.id}${t.id === cur.id ? '*' : ''}: ${t.title}`).join(' | ') };
+  // Speed: send the start of the current page's outline with the message, so Gemini usually skips its first
+  // read_page round (each round re-reads the whole chat: seconds and tokens). Only on sites it may use freely.
+  const rule = /^https?:/i.test(cur.url || '') ? siteRule(cur.url) : 'never';
+  if (cur.id && rule !== 'never' && (rule !== 'ask' || s.allowedSites.includes(hostOf(cur.url)))) {
+    const o = await Promise.race([readOutline(cur.id, QUICK_OUTLINE).catch(() => null), sleep(1500).then(() => null)]);
+    if (o && (o.outline || o.text)) { tab.outline = o.outline || o.text; tab.outlineCut = !!o.truncated; }
+  }
+  const ev = { kind: 'user', text: msg.text, files: (msg.files || []).map((f) => f.name), t: Date.now() };
+  record(key, ev);
+  if (!s.title) s.title = shortName(msg.text);   // the group takes the chat's name
+  setGroupState(key, 'working');
+  const it = itChosen();
+  const { projects = [] } = await chrome.storage.local.get('projects');
+  const project = projects.find((p) => p.id === s.project) || null;
+  if (!toHost({ type: 'prompt', tabId: key, text: msg.text, model: msg.model, effort: msg.effort, tab, files: msg.files || [],
+                connectors: settings.connectors || {}, it, project })) {
+    const err = { kind: 'error', text: `The helper isn't running. Start "${APP}" from the Start menu, or sign out and back in.` };
+    record(key, err); setGroupState(key, '');
+    return { events: [ev, err] };
+  }
+  return { events: [ev] };
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.to === 'panel') return;
   const key = msg.sid != null ? String(msg.sid) : null;
@@ -573,7 +644,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const tabs = await sessionTabs(key);
         const s = sessions[key];
         return { host: hostUp(), events: logs[key] || [], tabs: tabs.length, active: bound.has(key), bgVersion: BG_VERSION,
-                 bringToFront: !!(s && s.bringToFront),
+                 bringToFront: !!(s && s.bringToFront), slack: { on: slackOn, connected: slackUp },
                  pending: [...Object.entries(approvals).filter(([, a]) => a.key === key).map(([id]) => id),
                            ...Object.entries(questions).filter(([, q]) => q.key === key).map(([id]) => id)] };
       }
@@ -584,36 +655,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const t = (act && tabs.find((x) => x.id === act.id)) || tabs.find((x) => s && x.id === s.active) || {};
         return { url: t.url, title: t.title, count: tabs.length };
       }
-      case 'prompt': {
-        const s = sessions[key];
-        if (!s) return { events: [{ kind: 'error', text: 'This chat has ended (its tab group was closed). Click the extension icon on a tab to start a new one.' }] };
-        if (!s.historyId) s.historyId = 'h' + Date.now();
-        const tabs = await sessionTabs(key);
-        const cur = tabs.find((t) => t.id === s.active) || tabs[0] || {};
-        const hosts = [...new Set(tabs.map((t) => hostOf(t.url)).filter(Boolean))];
-        const tab = { title: cur.title, url: cur.url, hosts, group: tabs.map((t) => `${t.id}${t.id === cur.id ? '*' : ''}: ${t.title}`).join(' | ') };
-        // Speed: send the start of the current page's outline with the message, so Gemini usually skips its first
-        // read_page round (each round re-reads the whole chat: seconds and tokens). Only on sites it may use freely.
-        const rule = /^https?:/i.test(cur.url || '') ? siteRule(cur.url) : 'never';
-        if (cur.id && rule !== 'never' && (rule !== 'ask' || s.allowedSites.includes(hostOf(cur.url)))) {
-          const o = await Promise.race([readOutline(cur.id, QUICK_OUTLINE).catch(() => null), sleep(1500).then(() => null)]);
-          if (o && (o.outline || o.text)) { tab.outline = o.outline || o.text; tab.outlineCut = !!o.truncated; }
-        }
-        const ev = { kind: 'user', text: msg.text, files: (msg.files || []).map((f) => f.name), t: Date.now() };
-        record(key, ev);
-        if (!s.title) s.title = shortName(msg.text);   // the group takes the chat's name
-        setGroupState(key, 'working');
-        const it = itChosen();
-        const { projects = [] } = await chrome.storage.local.get('projects');
-        const project = projects.find((p) => p.id === s.project) || null;
-        if (!toHost({ type: 'prompt', tabId: key, text: msg.text, model: msg.model, effort: msg.effort, tab, files: msg.files || [],
-                      connectors: settings.connectors || {}, it, project })) {
-          const err = { kind: 'error', text: `The helper isn't running. Start "${APP}" from the Start menu, or sign out and back in.` };
-          record(key, err); setGroupState(key, '');
-          return { events: [ev, err] };
-        }
-        return { events: [ev] };
-      }
+      case 'prompt': return fromSlack(key) ? { events: [{ kind: 'error', text: 'This chat is in Slack - reply there.' }] } : submit(key, msg);
       case 'stop': toHost({ type: 'stop', tabId: key }); return {};
       case 'continue_new': return { sent: toHost({ type: 'handoff', tabId: key }) };
       case 'new_chat': {
@@ -707,6 +749,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'add_memory': return hostRequest({ type: 'add_memory', text: msg.text, site: msg.site }, 10000);
       case 'update_memory': return hostRequest({ type: 'update_memory', id: msg.id, text: msg.text }, 10000);
       case 'delete_memory': return hostRequest({ type: 'delete_memory', id: msg.id }, 10000);
+      case 'get_slack': case 'slack_forget': return hostRequest({ type: msg.type }, 15000);
+      case 'slack_on': return hostRequest({ type: 'slack_on', on: !!msg.on }, 15000);
+      case 'slack_connect': return hostRequest({ type: 'slack_connect', app: msg.app, bot: msg.bot, user: msg.user }, 90000);
       case 'open_app': return hostRequest({ type: 'open_app' }, 25000);
       case 'get_skills': return hostRequest({ type: 'get_skills' }, 10000);
       case 'get_workflows': return hostRequest({ type: 'get_workflows' }, 10000);
@@ -1280,6 +1325,11 @@ async function runTool(key, cmd, a, guard, opened = () => {}) {
   // one key at a time was a tool of its own until 5.6 (saved skills may still name it)
   if (cmd === 'press_key') { cmd = 'press_keys'; a = { ...a, keys: [`${a.ctrl ? 'Ctrl+' : ''}${a.alt ? 'Alt+' : ''}${a.shift ? 'Shift+' : ''}${a.key}`] }; }
   if (!s) throw new Error('No active Gemini chat for this tab group.');
+  if (cmd === 'slack_send') {   // the helper found the channel or person, and posts it once this is allowed. Every message asks (Andrew): it goes out in the user's name
+    await gateAction(key, 'send', { label: 'Send', details: { kind: 'slack', channel: `${a.to}${a.outside ? ' (also has people from outside your company)' : ''}`, message: a.text } }, null, '', { must: true, title: 'Send this Slack message as you?' });
+    return { ok: true };
+  }
+  if (cmd === 'ask_user' && s.slack) return { answer: null, note: 'Put the question in your answer and stop there - the user replies in Slack.' };
   if (cmd === 'ask_user') {
     const answer = await ask(key, a);
     return answer ? { answer } : { answer: null, note: 'No answer from the user yet. Put the question in your reply and stop there - they will answer in the chat.' };

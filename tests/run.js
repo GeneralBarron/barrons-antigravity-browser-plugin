@@ -13,7 +13,7 @@ if (!fs.existsSync(path.join(server, 'node_modules', 'ws'))) {
 const { summary } = require('./lib');
 
 (async () => {
-  for (const [name, file] of [['Product name & version', './product.test.js'], ['Shared memory & skills', './store.test.js'], ['Extension pages start', './pages.test.js'], ['Extension (simulated browser)', './extension.test.js'], ['Uninstaller (in a throwaway folder)', './uninstall.test.js'], ['Autotest for other computers', './autotest.test.js'], ['Relay to the Antigravity app', './relay.test.js'], ['Helper (fake browsers + fake Antigravity)', './helper.test.js']]) {
+  for (const [name, file] of [['Product name & version', './product.test.js'], ['Shared memory & skills', './store.test.js'], ['Extension pages start', './pages.test.js'], ['Extension (simulated browser)', './extension.test.js'], ['Uninstaller (in a throwaway folder)', './uninstall.test.js'], ['Autotest for other computers', './autotest.test.js'], ['Relay to the Antigravity app', './relay.test.js'], ['Slack control (pretend Slack)', './slack.test.js'], ['Helper (fake browsers + fake Antigravity)', './helper.test.js']]) {
     console.log(`\n${name}`);
     await require(file)();
   }

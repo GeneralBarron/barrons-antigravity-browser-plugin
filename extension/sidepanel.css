@@ -178,3 +178,5 @@ label.front { flex: none; flex-direction: row; align-items: center; gap: 3px; fo
 .appbanner button { flex: none; white-space: nowrap; }
 .approval.inapp { opacity: .85; }
 .approval .outcome.wait { font-style: italic; color: var(--muted); }
+.slacksign { font-size: 11px; padding: 0 7px; margin-top: 2px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ok); }
+.slacksign.off { color: var(--muted); }

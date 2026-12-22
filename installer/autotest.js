@@ -538,6 +538,43 @@ function thisComputer() {
   check('Antigravity CLI is installed', !!AGY);
 }
 
+// ---------- Slack control: can this computer do it, and does it work once it's set up ----------
+async function slackChecks(b) {
+  head('Slack control');
+  const S = require(path.join(SRV, 'slack.js')), api = process.env.GB_SLACK_API || 'https://slack.com/api', link = process.env.GB_SLACK_LINK || 'wss://wss-primary.slack.com/link/';
+  const o = (D.slack = { node: process.version, ca: !!require('tls').setDefaultCACertificates });
+  let t = Date.now();
+  try { const w = 'xoxb-' + Math.random().toString(36).slice(2) + '-Aa1'; o.keys = await S.unlock(await S.lock(w)) === w; } catch (e) { o.keys = false; o.keysWhy = errText(e.message); }
+  check('Windows can encrypt the Slack keys and read them back', o.keys, o.keysWhy || `${Date.now() - t} ms`);
+  t = Date.now(); const why = (e) => String((e.cause && e.cause.code) || e.code || e.name).slice(0, 40);
+  try { const r = await fetch(api + '/api.test', { method: 'POST', signal: AbortSignal.timeout(15000) }); o.api = r.status === 200 && (await r.json()).ok === true ? 'ok' : `status ${r.status}`; } catch (e) { o.api = why(e); }
+  check("the helper can reach Slack from this network", o.api === 'ok', o.api === 'ok' ? `${Date.now() - t} ms` : o.api);
+  // without a ticket Slack refuses the connection, and that answer shows that nothing on the way blocks it
+  o.link = await new Promise((r) => {
+    const w = new WebSocket(link, { handshakeTimeout: 15000 }), done = (x) => { r(x); try { w.terminate(); } catch {} };
+    w.on('open', () => done('ok')); w.on('unexpected-response', (q, s) => done(s.statusCode === 407 ? 'the network wants a proxy sign-in' : 'ok')); w.on('error', (e) => done(why(e)));
+  });
+  check('...and can open the kind of connection Slack control uses', o.link === 'ok', o.link === 'ok' ? '' : o.link);
+  let c = {}; try { c = JSON.parse(fs.readFileSync(path.join(DIR, 'slack.json'), 'utf8')); } catch {}
+  o.setUp = !!c.secret; o.on = !!c.on; o.linked = !!c.user; o.canPost = !!c.canPost;
+  if (!o.setUp || !o.on) return skip('the bot itself', o.setUp ? 'Slack control is off' : 'not set up yet: Settings > Slack. Run this again after that');
+  const log = readLog(), now = log.slice(Math.max(0, log.lastIndexOf('listening on'))), said = [...now.matchAll(/\] slack: (.*)/g)].map((m) => m[1].trim()), up = said.lastIndexOf('connected');
+  o.times = said.filter((x) => x === 'connected').length; o.after = said.slice(up + 1).filter((x) => /^Slack|^This|^Your|^Socket|^The saved/.test(x)).map(errText);
+  check('connected to Slack', up >= 0 && !o.after.length, o.after.pop() || `${o.times} times since the helper started`);
+  check('linked to you', o.linked, o.linked ? '' : 'send the number from Settings > Slack to the bot');
+  o.done = (log.match(/\|slack-\w+: turn done/g) || []).length; o.taps = (log.match(/approval answered in Slack/g) || []).length;
+  note('tasks finished from Slack so far', o.done); note('approvals answered with the Slack buttons so far', o.taps); note('posting as you is set up', o.canPost ? 'yes' : 'no');
+  if (!b) return skip("Slack's website is closed to Gemini", 'no browser is connected');
+  const r = relay(); await r.ready;
+  try {
+    const st = await r.call('start_task', { title: 'Autotest', browser: b, url: 'https://app.slack.com/client' });
+    o.closed = /website is blocked while Slack control is on/.test(st.text);
+    check("Slack's website is closed to Gemini", o.closed);
+    const a = await r.call('site_api', { url: 'https://slack.com/api/chat.postMessage', method: 'POST', body: {} });
+    check('...its data connection too', /website is blocked/.test(a.text));
+  } finally { r.close(); }
+}
+
 (async () => {
   console.log(`Autotest for ${P.name}\n${'-'.repeat(60)}
 About 5 to 10 minutes. You are needed at the start (one question) and at the end (two short messages in the Antigravity app).
@@ -562,6 +599,7 @@ Leave Brave and Chrome open, and don't work in them while it runs.\n`);
   for (const b of ['brave', 'chrome']) if (want(b) && await part(b, () => bench(b))) first = first || b;
   if (!first) check('Brave or Chrome is connected', false, 'open the browser and check that the extension is on');
   if (first && sites.length && want('sites')) await part('work sites', () => workSites(first, sites));
+  if (want('slack')) await part('Slack control', () => slackChecks(first));
   let ai = {};
   if (!wantAi) skip('all Gemini tasks', 'you chose no');
   else if (AGY && want('ai')) { ai = (await part('sidebar chat', geminiSidebar)) || {}; if (first && !ai.noQuota) await part('Gemini tasks', () => geminiTasks(first, ai)); }

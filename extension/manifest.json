@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Barron's Antigravity Browser Plugin",
-  "version": "5.6.0",
+  "version": "5.7.0",
   "description": "Gemini (via Antigravity) in a sidebar that works on the tabs in its own red tab group.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyTYon6mKeWGO87iLsb/VX+1rvNSL5XKD3/tlFzpsXpZK+BtXbPZjb6KsbdyGOSuak0bngKkggeQ/USX4ky3GfGPDUzCwdHT7SYsi/bbwSWTNuxnFNONxyAeewlPojDbooT3NFakiRwHktQx+ghEf5eQZGWhQq1gdsZ+4Py1pkmkx9RzJy590x3Zg15v19n7eUA65IghpjZkU//5Vxgvr2lrvIn/zHP8ewC6EloopdjCqHG9y8fEHyIr0frZVCxFrb6Ui99cFF0QlhS406x4SFDzhxISt7Nc1Isi3VXMxH1TkvFR7IihwEeRx3dzlhAQwY5cVOTwnJfiRyoz6Vm5g5QIDAQAB",
   "permissions": [

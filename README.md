@@ -31,6 +31,12 @@ Brave / Chrome                      Your computer
 - `server/appchat.js` - looks up what the user typed in an Antigravity app chat, so "you asked for it" counts there too.
 - `installer/` - `installer.ps1` (install/update/uninstall, no admin), `stub.cmd`, `sync.py` (copies `product.json` everywhere) and `build.py`, which produces the single double-click `dist/<name> Setup.cmd`.
 
+## Slack control (optional)
+Settings > Slack has the steps. The user makes a private Slack app from the text shown there and pastes its keys. The helper opens the
+connection to Slack itself (Socket Mode), so there is no open port and no server. A direct message to the bot starts a chat in a new red tab
+group, a reply in its thread goes on with it, "stop" ends it. Approvals are buttons in the thread. One Slack app per person and PC: with
+two PCs on one app, Slack gives each message to either of them.
+
 ## Requirements
 
 - Windows, Node.js (LTS), Antigravity CLI (`agy`), Brave or Chrome with Developer mode allowed.

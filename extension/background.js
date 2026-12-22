@@ -423,6 +423,7 @@ const fromSlack = (key) => !!(sessions[key] && sessions[key].slack);
 // Decide what happens before a risky action. category: send | purchase | delete | upload | null
 async function gateAction(key, category, info, userSaid, where, extra = {}) {
   if (!category) return { auto: false, asked: false };
+  if (category === 'send') noSlackMail(info.details);
   // From Slack everything asks, whatever the settings say: words are no proof of who holds the phone
   if (fromSlack(key)) { extra = { ...extra, chatOption: false, allowed: false }; userSaid = null; }
   else if (!settings.approveRisky && !extra.must) return { auto: false, asked: false };
@@ -463,6 +464,13 @@ const hostOf = (url) => { try { return new URL(url).hostname.toLowerCase(); } ca
 // give the bot orders or press Allow there (a web page may try to talk it into that).
 function isSlackSite(url) { return /^slack:/i.test(url || '') || /(^|\.)slack(-gov)?\.com\.?$/.test(hostOf(String(url || '').replace(/^(blob|filesystem|view-source):/i, ''))); }
 const slackClosed = (url) => slackOn && isSlackSite(url);
+// Slack channels can have an email address (…@workspace.slack.com). An email there would reach the user's own bot, so Gemini may not write to one.
+const SLACK_MAIL = /@(?:[\w-]+\.)+slack(?:-gov)?\.com(?![\w-])/i;
+function noSlackMail(what) {
+  if (!slackOn) return;
+  let t = JSON.stringify(what || ''); try { t += decodeURIComponent(t); } catch { t += t.replace(/%40/g, '@'); }
+  if (SLACK_MAIL.test(t)) throw new Error("Emails to a Slack channel's address are blocked while Slack control is on: Gemini must not be able to give the bot work. Don't try another way.");
+}
 function siteRule(url) {
   if (slackClosed(url)) return 'never';
   const h = hostOf(url);
@@ -492,11 +500,11 @@ async function checkLeak(key, url, guard) {
   if (!guard || !s || !h || (!settings.approveRisky && !s.slack)) return;
   if ((guard.trusted || []).some((t) => h === t || h.endsWith('.' + t)) || (s.leakOk || []).includes(h)) return;
   // the user's own words name both the file and the site: that is the task
-  const said = userTexts(key).join(' \n '), stem = norm(guard.file).replace(/\.[a-z0-9]{1,5}$/, '');
-  if (stem.length > 3 && said.includes(stem) && said.includes(h.replace(/^www\./, ''))) return;
-  const r = await approve(key, { title: `Use ${h} after reading "${guard.file}"?`, button: 'Allow',
-    detail: `Gemini read a file on your computer in this chat, and ${h} isn't one of your work sites. Allow this only if you expect it to use that site now - the site could receive what was in the file.` });
-  if (!r.allow) throw new Error(r.timeout ? 'No answer from the user in time, so the site was not used. Ask them in your reply.' : `The user did not allow using ${h} after a file was read. Do not retry - tell the user.`);
+  const mail = !!guard.mail, said = userTexts(key).join(' \n '), stem = norm(guard.file).replace(/\.[a-z0-9]{1,5}$/, '');
+  if (!mail && stem.length > 3 && said.includes(stem) && said.includes(h.replace(/^www\./, ''))) return;
+  const r = await approve(key, { title: mail ? `Use ${h} in this chat about a forwarded email?` : `Use ${h} after reading "${guard.file}"?`, button: 'Allow',
+    detail: mail ? `${h} isn't one of your work sites. A link in the email may lead there, and the site could receive what was in the email. Allow this only if you expect it to use that site now.` : `Gemini read a file on your computer in this chat, and ${h} isn't one of your work sites. Allow this only if you expect it to use that site now - the site could receive what was in the file.` });
+  if (!r.allow) throw new Error(r.timeout ? 'No answer from the user in time, so the site was not used. Ask them in your reply.' : `The user did not allow using ${h}${mail ? '' : ' after a file was read'}. Do not retry - tell the user.`);
   s.leakOk = [...(s.leakOk || []), h]; saveState();
 }
 const draftHost = (url) => /(^|\.)mail\.google\.com$/.test(hostOf(url));
@@ -750,6 +758,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'update_memory': return hostRequest({ type: 'update_memory', id: msg.id, text: msg.text }, 10000);
       case 'delete_memory': return hostRequest({ type: 'delete_memory', id: msg.id }, 10000);
       case 'get_slack': case 'slack_forget': return hostRequest({ type: msg.type }, 15000);
+      case 'slack_mail': return hostRequest({ type: 'slack_mail', from: msg.from }, 15000);
       case 'slack_on': return hostRequest({ type: 'slack_on', on: !!msg.on }, 15000);
       case 'slack_connect': return hostRequest({ type: 'slack_connect', app: msg.app, bot: msg.bot, user: msg.user }, 90000);
       case 'open_app': return hostRequest({ type: 'open_app' }, 25000);
@@ -1321,6 +1330,7 @@ const apiPattern = (method, url) => {
 };
 
 async function runTool(key, cmd, a, guard, opened = () => {}) {
+  if (cmd !== 'slack_send') noSlackMail(a);
   const s = sessions[key];
   // one key at a time was a tool of its own until 5.6 (saved skills may still name it)
   if (cmd === 'press_key') { cmd = 'press_keys'; a = { ...a, keys: [`${a.ctrl ? 'Ctrl+' : ''}${a.alt ? 'Alt+' : ''}${a.shift ? 'Shift+' : ''}${a.key}`] }; }

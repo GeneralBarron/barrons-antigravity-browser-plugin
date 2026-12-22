@@ -2,6 +2,7 @@
 // This file only talks to Slack: keys, connection, who wrote, sending. What happens with a message is in slackchat.js.
 //  - The helper opens the connection itself (Slack's "Socket Mode"): no open port, no address on the internet.
 //  - Only messages typed by the one linked person, in their direct chat with the bot, are passed on.
+//  - Optional: emails that Slack puts in one private channel (forwarded to that channel's address). See "emails" below.
 //  - Keys are encrypted for this Windows account. Keys and messages never go in the log.
 const { spawn } = require('child_process');
 const crypto = require('crypto');
@@ -12,6 +13,7 @@ const WebSocket = require('ws');
 const API = (process.env.GB_SLACK_API || 'https://slack.com/api').replace(/\/$/, '');   // changed only by the tests
 const STALE_MS = 5 * 60 * 1000;    // an order from when this computer was off is not carried out hours later
 const CODE_MS = 10 * 60 * 1000;
+const MAX_NOTE = 1500, MAIL_CHARS = 40000, MAILS_PER_HOUR = 20, MAIL_DAYS = 7;
 const QUIET_MS = Number(process.env.GB_SLACK_QUIET_MS || 75000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -86,12 +88,26 @@ const plain = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;'
 const typed = (t) => String(t ?? '').replace(/<(https?:[^|>]+)(?:\|[^>]*)?>/g, '$1').replace(/<mailto:([^|>]+)(?:\|[^>]*)?>/g, '$1').replace(/<[#@!][^|>]*\|([^>]+)>/g, '$1')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();   // what the user typed, without Slack's markup
 
-// dir = data folder; onMessage({ text, ts, thread, channel, files }), onButton({ action, value, channel }), onState()
-function createSlack({ dir, log, onMessage, onButton, onState }) {
+// ---------- a forwarded email ----------
+const addresses = (t) => [...new Set(String(t || '').toLowerCase().split(/[\s,;]+/).filter(Boolean))];
+const mailFile = (e) => ((e.bot_id || e.user === 'USLACKBOT') && (e.files || []).find((f) => f && f.mode === 'email')) || null;   // put there by Slack, not a file someone uploaded
+// What stands above the forwarded part is probably the user's own note, without their signature. No forwarded part found:
+// they may have written the whole email themselves. It is always shown to them before anything is done with it.
+const FORWARDED = /^\s*(-{4,}.*\S.*-{4,}|_{10,}|begin forwarded message:|(from|von|de|van|da)\s?:\s.*@.*)\s*$/i;
+function splitNote(text) {
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n'), i = lines.findIndex((l) => FORWARDED.test(l.replace(/^[>*\s]+|\*/g, '')));
+  const mine = (i < 0 ? lines : lines.slice(0, i)), sig = mine.findIndex((l) => /^--\s*$/.test(l)), note = mine.slice(0, sig < 0 ? undefined : sig).join('\n').trim();
+  return note.length > MAX_NOTE ? '' : note;
+}
+
+// dir = data folder; onMessage({ text, ts, thread, channel, files }), onMail({ ts, channel, subject, text, note, files, cut }),
+// onButton({ action, value, channel }), onState()
+function createSlack({ dir, log, onMessage, onMail, onButton, onState }) {
   const FILE = path.join(dir, 'slack.json');
-  let cfg = { on: false, secret: '', user: null, team: '', bot: '', channel: '', threads: {} };
+  let cfg = { on: false, secret: '', user: null, team: '', bot: '', channel: '', threads: {}, mail: { from: [], channel: '', last: 0 } };
   try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch {}
   let keys = null, ws = null, connected = false, error = '', run = 0, wait = 2000, code = null, asUser = !!cfg.canPost;
+  let mailError = '', mailTimes = [], mailTold = 0;
   const seen = [], told = new Set();
   const save = () => { fs.writeFileSync(FILE + '.new', JSON.stringify(cfg, null, 1), { mode: 0o600 }); fs.renameSync(FILE + '.new', FILE); };
   const changed = () => { try { onState(); } catch {} };
@@ -123,7 +139,7 @@ function createSlack({ dir, log, onMessage, onButton, onState }) {
       let m; try { m = JSON.parse(d); } catch { return; }
       if (m.envelope_id) { try { w.send(JSON.stringify({ envelope_id: m.envelope_id })); } catch {} }   // at once: Slack repeats what isn't confirmed in 3 seconds
       if (mine !== run) return;
-      if (m.type === 'hello') { ws = w; connected = true; wait = 2000; error = ''; log('slack: connected'); changed(); if (old) setTimeout(() => { try { old.close(); } catch {} }, 2000); return; }
+      if (m.type === 'hello') { ws = w; connected = true; wait = 2000; error = ''; log('slack: connected'); changed(); catchUp(); if (old) setTimeout(() => { try { old.close(); } catch {} }, 2000); return; }
       if (m.type === 'disconnect') {
         if (m.reason === 'link_disabled') { stop(); return setError(PLAIN.link_disabled); }
         if (!over) { over = true; dial(mine, w); }
@@ -149,6 +165,9 @@ function createSlack({ dir, log, onMessage, onButton, onState }) {
   const once = (id) => { if (!id || seen.includes(id)) return false; seen.push(id); if (seen.length > 500) seen.shift(); return true; };
   function heardEvent(p) {
     const e = p.event || {};
+    if (e.type !== 'message') return;
+    if (mailFile(e)) return void heardMail(e).catch((x) => log('slack: an email could not be read: ' + x.message));
+    if (e.channel_type === 'group') return heardChannel(e);
     if (e.type !== 'message' || e.channel_type !== 'im' || !e.user || (e.subtype && e.subtype !== 'file_share')) return;
     if (e.bot_id || e.app_id || e.bot_profile) return;   // written by a program, even if in the user's name
     if (!once(e.channel + e.ts)) return;
@@ -159,9 +178,71 @@ function createSlack({ dir, log, onMessage, onButton, onState }) {
       return;
     }
     if (cfg.channel !== e.channel) { cfg.channel = e.channel; save(); }
-    if (Date.now() - Number(e.ts) * 1000 > STALE_MS) return void post(e.channel, 'Your PC was offline when you sent this, so I didn\'t do it. Send it again if you still want it.', { thread: e.thread_ts || e.ts }).catch(() => {});
+    if (tooOld(e)) return;
     onMessage({ text: typed(e.text), ts: e.ts, thread: e.thread_ts && e.thread_ts !== e.ts ? e.thread_ts : null, channel: e.channel, files: (e.files || []).length });
   }
+  // ---------- emails: Slack puts what is sent to the private channel's address there ----------
+  // Anyone who knows that address can write to it, and a From line can be faked. So only the user's own addresses count, and
+  // even then the email is only summarized (slackchat.js); what goes further needs the user's tap or reply.
+  const mailOn = () => !!(cfg.on && cfg.user && cfg.mail.from.length && cfg.mail.channel);
+  async function heardMail(e) {
+    if (!mailOn() || (e.channel !== cfg.mail.channel && e.channel !== cfg.channel) || !once(e.channel + e.ts)) return;
+    if (e.channel === cfg.mail.channel && Number(e.ts) > cfg.mail.last) { cfg.mail.last = Number(e.ts); save(); }
+    let f = mailFile(e);
+    if (f.plain_text === undefined || !f.from) f = { ...f, ...(await call('files.info', keys.bot, { file: f.id })).file };
+    const from = (f.from || []).map((x) => String((x && x.address) || '').toLowerCase());
+    if (from.length !== 1 || !cfg.mail.from.includes(from[0])) return log('slack: an email from another sender was ignored');
+    const now = Date.now(); mailTimes = mailTimes.filter((t) => now - t < 3600e3);
+    if (mailTimes.length >= MAILS_PER_HOUR) {
+      if (now - mailTold > 3600e3) { mailTold = now; post(e.channel, `More than ${MAILS_PER_HOUR} emails came in within an hour, so I skip the rest for now. If you didn't send them, make a new address for this channel in Slack.`).catch(() => {}); }
+      return log('slack: too many emails, one skipped');
+    }
+    mailTimes.push(now);
+    const text = String(f.plain_text || '').trim();
+    onMail({ ts: e.ts, channel: e.channel, subject: String(f.subject || f.title || '').trim().slice(0, 200), text: text.slice(0, MAIL_CHARS), cut: text.length > MAIL_CHARS, note: splitNote(text),
+      files: (f.attachments || []).map((a) => String((a && (a.filename || a.name)) || 'attachment').slice(0, 100)).slice(0, 20) });
+  }
+  // Emails that came while this computer was off
+  async function catchUp() {
+    if (!mailOn()) return;
+    const since = Math.max(cfg.mail.last, Date.now() / 1000 - MAIL_DAYS * 86400);
+    try {
+      const r = await call('conversations.history', keys.bot, { channel: cfg.mail.channel, oldest: since.toFixed(6), limit: 100 });
+      if (mailError) { mailError = ''; changed(); }
+      for (const m of (r.messages || []).reverse()) if (mailFile(m)) await heardMail({ ...m, channel: cfg.mail.channel }).catch((x) => log('slack: an email could not be read: ' + x.message));
+    } catch (e) { mailError = e.message; log('slack: the email channel can\'t be read: ' + e.message); changed(); }
+  }
+  // In a private channel the bot was added to: "email" makes it the one for emails, and replies under an email count. Nothing else does.
+  function heardChannel(e) {
+    if (!cfg.user || e.user !== cfg.user.id || e.subtype || e.bot_id || e.app_id || e.bot_profile || !once(e.channel + e.ts)) return;
+    const text = typed(e.text), thread = e.thread_ts && e.thread_ts !== e.ts ? e.thread_ts : null;
+    if (!thread) return void (/^e-?mails?\s*[.!]*$/i.test(text) && linkMail(e).catch((x) => log('slack: ' + x.message)));
+    if (e.channel !== cfg.mail.channel || !(cfg.threads[thread] || {}).mail) return;
+    if (tooOld(e)) return;
+    onMessage({ text, ts: e.ts, thread, channel: e.channel, files: (e.files || []).length });
+  }
+  async function linkMail(e) {
+    if (!cfg.mail.from.length) return post(e.channel, 'First enter your email address in the plugin\'s Settings on your PC, under Slack. Then write "email" here again.');
+    try { await call('conversations.history', keys.bot, { channel: e.channel, limit: 1 }); }
+    catch (x) { mailError = x.message; changed(); return post(e.channel, `I can't read this channel: ${x.message}`); }
+    cfg.mail = { ...cfg.mail, channel: e.channel, last: Number(e.ts) }; mailError = ''; save(); changed();
+    log('slack: email channel linked');
+    return post(e.channel, 'Emails you forward to this channel\'s address now get a summary here, and I ask before I do anything else.\n\nTo get the address: click the channel\'s name at the top, then "Send emails to this channel". Keep that address and this channel to yourself.');
+  }
+  function setMail(from) {
+    const list = addresses(from), bad = list.find((a) => !/^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]+$/.test(a));
+    if (bad) throw new Error(`"${bad}" isn't an email address.`);
+    if (list.length > 10) throw new Error('At most 10 addresses.');
+    if (!cfg.secret) throw new Error('Connect the Slack bot first.');
+    cfg.mail = { ...cfg.mail, from: list, ...(list.length ? {} : { channel: '', last: 0 }) }; mailError = ''; save();
+    return state();
+  }
+  function tooOld(e) {
+    if (Date.now() - Number(e.ts) * 1000 <= STALE_MS) return false;
+    post(e.channel, 'Your PC was offline when you sent this, so I didn\'t do it. Send it again if you still want it.', { thread: e.thread_ts || e.ts }).catch(() => {});
+    return true;
+  }
+
   // The person proves it's them with the number from the Settings page on their own computer
   async function pair(e) {
     const got = String(e.text || '').replace(/\D/g, '');
@@ -177,7 +258,7 @@ function createSlack({ dir, log, onMessage, onButton, onState }) {
   function heardButton(p) {
     if (p.type !== 'block_actions' || !cfg.user || !p.user || p.user.id !== cfg.user.id) return;
     const channel = (p.channel && p.channel.id) || (p.container && p.container.channel_id);
-    if (channel !== cfg.channel) return;
+    if (channel !== cfg.channel && !(mailOn() && channel === cfg.mail.channel)) return;
     for (const a of p.actions || []) onButton({ action: String(a.action_id || ''), value: String(a.value || ''), channel });
   }
 
@@ -231,7 +312,7 @@ function createSlack({ dir, log, onMessage, onButton, onState }) {
   }
   async function sendAs(target, text) {
     const channel = target.person ? (await call('conversations.open', keys.user, { users: target.id })).channel.id : target.id;
-    if (channel === cfg.channel || target.id === cfg.bot) throw new Error('That is the chat with this bot itself. Gemini can\'t write there.');   // it would be giving itself orders
+    if (channel === cfg.channel || channel === cfg.mail.channel || target.id === cfg.bot) throw new Error('That is the chat with this bot itself. Gemini can\'t write there.');   // it would be giving itself orders
     await call('chat.postMessage', keys.user, { channel, text: plain(text), ...quiet });
   }
 
@@ -251,7 +332,7 @@ function createSlack({ dir, log, onMessage, onButton, onState }) {
     }
     stop();
     const same = cfg.bot === me.user_id && cfg.user && (!got.userId || got.userId === cfg.user.id);   // new keys for the same bot: still linked
-    cfg = { ...cfg, on: true, secret: await lock(JSON.stringify(got)), team: me.team || '', bot: me.user_id, canPost: !!got.user, ...(same ? {} : { user: null, channel: '', threads: {} }) };
+    cfg = { ...cfg, on: true, secret: await lock(JSON.stringify(got)), team: me.team || '', bot: me.user_id, canPost: !!got.user, ...(same ? {} : { user: null, channel: '', threads: {}, mail: { ...cfg.mail, channel: '', last: 0 } }) };
     keys = got; asUser = !!got.user; book = null; error = '';
     save();
     if (!cfg.user) newCode();
@@ -265,14 +346,15 @@ function createSlack({ dir, log, onMessage, onButton, onState }) {
   }
   function forget() {
     stop(); keys = null; code = null; error = ''; book = null; asUser = false;
-    cfg = { on: false, secret: '', user: null, team: '', bot: '', channel: '', threads: {} };
+    cfg = { on: false, secret: '', user: null, team: '', bot: '', channel: '', threads: {}, mail: { from: [], channel: '', last: 0 } }; mailError = '';
     try { fs.rmSync(FILE, { force: true }); } catch {}
     changed();
     return state();
   }
   function state(fresh) {
     if (cfg.on && !cfg.user && (!code || Date.now() > code.until) && fresh) newCode();
-    return { on: !!cfg.on, keys: !!cfg.secret, connected, error, team: cfg.team, linked: !!cfg.user, canPost: asUser, code: cfg.on && !cfg.user && code ? code.text : '' };
+    return { on: !!cfg.on, keys: !!cfg.secret, connected, error, team: cfg.team, linked: !!cfg.user, canPost: asUser, code: cfg.on && !cfg.user && code ? code.text : '',
+      mail: { from: cfg.mail.from.join(', '), linked: !!cfg.mail.channel, error: mailError } };
   }
   // Which conversation belongs to a thread, so it can go on after a restart
   function thread(ts, value) {
@@ -283,7 +365,7 @@ function createSlack({ dir, log, onMessage, onButton, onState }) {
     }
     return (cfg.threads || {})[ts] || {};
   }
-  return { start, stop, state, setKeys, setOn, forget, post, update, find, sendAs, thread, on: () => !!cfg.on, canPost: () => !!cfg.on && asUser };
+  return { start, stop, state, setKeys, setOn, setMail, forget, post, update, find, sendAs, thread, on: () => !!cfg.on, canPost: () => !!cfg.on && asUser };
 }
 const isSlack = (url) => { try { const h = new URL(/^[a-z][\w+.-]*:/i.test(url) ? url : 'https://' + url); return h.protocol === 'slack:' || /(^|\.)slack(-gov)?\.com$/i.test(h.hostname); } catch { return false; } };
-module.exports = { createSlack, isSlack, lock, unlock, typed, plain };
+module.exports = { createSlack, isSlack, splitNote, lock, unlock, typed, plain };

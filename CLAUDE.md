@@ -19,7 +19,7 @@ Read `README.md` (architecture) and `PLAN.md` (what each version added). The to-
   `server/appchat.js` - finds what the user typed in an Antigravity app chat (for "you asked for it").
 - `installer/` - `installer.ps1` + `stub.cmd` -> `build.py` makes `dist/<name> Setup.cmd` (self-extracting, no admin,
   installs to %LOCALAPPDATA%\<product.json folder>). `sync.py` copies product.json everywhere (build runs it).
-- `tests/` - `node tests/run.js` (simulated browser + fake agy + pretend Slack; about 380 checks). Must pass before every release.
+- `tests/` - `node tests/run.js` (simulated browser + fake agy + pretend Slack; about 405 checks). Must pass before every release.
 - `installer/autotest.js` + `autotest.cmd` -> `dist/Autotest <name>.cmd`: tests an installed copy on a computer without Claude or developer
   tools. Writes a report to the desktop for the user to paste back; the report must never hold page text, answers, addresses or names.
   After installing a release here, run `node tests/smoke.js` (real browsers + real agy, ~2 small tasks).
@@ -53,6 +53,10 @@ Read `README.md` (architecture) and `PLAN.md` (what each version added). The to-
   "Ask me before risky actions" off have no effect. No local files, connectors read only. Only the linked user's own typed messages in the bot's DM count.
   While it's on, Slack's website is closed to Gemini in EVERY chat, in code (`slackClosed` in background.js and the helper): signed in as the user, a page could
   talk it into ordering the bot or pressing Allow. `slack_send` posts as the user through Slack's API, asks every time, and never writes to the bot.
+  Emails (5.8, Andrew, off by default): what is forwarded to one private channel's address. Only from the user's own addresses, and those can be faked, so the first
+  look has NO tools (`MAIL_TOOLS`, and `mailOnly` in the helper) and the browser waits for the user's tap on Continue or reply (Andrew: always, no setting to skip it).
+  Email text and the note above it never count as the user's words and never reach the extension; no memory or skills from such a chat; a site that isn't a work site
+  asks once. Gemini can't write to a `…@workspace.slack.com` address in any chat (`noSlackMail`).
   Keys are encrypted with Windows DPAPI in `slack.json`; never log keys or messages, never commit any.
 - One store for memory, skills, company workflows and company sites, in Antigravity's own files (server/store.js):
   `~/.gemini/config/rules/abp-memory.md`, `abp-sites.md`, `~/.gemini/config/skills/abp-*`. Shared by the app and sidebar chats.

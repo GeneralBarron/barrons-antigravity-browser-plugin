@@ -580,6 +580,16 @@ module.exports = async function extensionTests() {
     check('posting in Slack as the user always asks, in every chat', card.title === 'Send this Slack message as you?' && card.details.channel === '#general' && card.details.message === 'Running late' && !(await p).error);
     p = tool(A, 'slack_send', { to: '#x', outside: true, text: 'Hi' }); card = await answer(false);
     check('...says when outsiders can read it, and "no" means no', /outside your company/.test(card.details.channel) && /declined/.test((await p).error || ''));
+    const aim = 'inbox-aaaa1@acme.slack.com', no = /Emails to a Slack channel's address are blocked/, mailTries = [['type_text', { ref: 9, text: aim, tab_id: 1 }], ['press_keys', { keys: [aim, 'Tab'], tab_id: 1 }], ['fill_form', { fields: [{ ref: 9, value: 'x, ' + aim }], tab_id: 1 }],
+      ['open_url', { url: 'https://mail.google.com/mail/?view=cm&to=inbox-aaaa1%40acme.slack.com', tab_id: 1 }], ['site_api', { url: 'https://mail.google.com/x', method: 'POST', body: { to: aim }, tab_id: 1 }]];
+    const let1 = []; for (const [cmd, args] of mailTries) if (!no.test((await tool(A, cmd, args)).error || '')) let1.push(cmd);
+    check('Gemini can\'t write to a Slack channel\'s email address', !let1.length, let1);
+    inspect.click = { x: 1, y: 1, label: 'Send', category: 'send', details: { kind: 'email', recipients: [`My agy <${aim}>`], subject: 'x', body: 'y' } };
+    check('...nor send to a contact that has it', no.test((await tool(A, 'click', { ref: 5, tab_id: 1 })).error || ''));
+    inspect.click = { x: 1, y: 1, label: 'Send', category: null }; check('...other addresses are not affected', !(await tool(A, 'click', { ref: 5, tab_id: 1 })).error && !no.test((await tool(A, 'type_text', { ref: 9, text: 'pat@example.com, me@notslack.com, x@slack.com.example.org', tab_id: 1 })).error || ''));
+    p = tool('slack-1', 'open_url', { url: 'https://unknown.example/a', tab_id: t.id }, { file: 'a forwarded email', mail: true, trusted: ['example.org'] }); await sleep(60); const c3 = shown('approval').pop(); c3.seen = true;
+    check('a site that isn\'t a work site asks in a chat about an email', /Use unknown\.example in this chat about a forwarded email/.test(c3.ev.title), c3.ev);
+    WS.i.onmessage({ data: JSON.stringify({ type: 'approval_answer', id: c3.ev.id, allow: false }) }); check('...and "no" keeps it closed', /did not allow using unknown\.example/.test((await p).error || ''));
     slackOn(false); await settle();
     check('switched off: Slack\'s website can be used again', !(await tool(A, 'read_page', { tab_id: 2 })).error);
     local.settings.approveRisky = true; chrome.storage.onChanged.fire({ settings: { newValue: local.settings } }, 'local');

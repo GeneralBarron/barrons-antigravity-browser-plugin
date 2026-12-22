@@ -299,14 +299,14 @@ $('bmFolder').onchange = async () => {
 $('bmDisconnect').onclick = () => saveSites(siteItems.filter((x) => x.from !== 'bookmarks'), { bookmarkFolder: null });
 
 // ---------- Slack (the keys go to the helper, which keeps them encrypted; this page never gets them back) ----------
-let slackState = {};
+let slackState = {}, mailTyped = false;
 function slackManifest() {
-  const asMe = $('slackAsMe').checked;
+  const asMe = $('slackAsMe').checked, mail = $('slackMail').checked;
   return JSON.stringify({
     display_information: { name: APP.slice(0, 35), description: 'Controls the browser on my own PC. Private: works only for the person who set it up.' },
     features: { app_home: { home_tab_enabled: false, messages_tab_enabled: true, messages_tab_read_only_enabled: false }, bot_user: { display_name: APP.slice(0, 80), always_online: false } },
-    oauth_config: { scopes: { bot: ['chat:write', 'im:history'], ...(asMe ? { user: ['chat:write', 'channels:read', 'groups:read', 'im:write', 'users:read'] } : {}) } },
-    settings: { event_subscriptions: { bot_events: ['message.im'] }, interactivity: { is_enabled: true }, org_deploy_enabled: false, socket_mode_enabled: true, token_rotation_enabled: false },
+    oauth_config: { scopes: { bot: ['chat:write', 'im:history', ...(mail ? ['groups:history', 'files:read'] : [])], ...(asMe ? { user: ['chat:write', 'channels:read', 'groups:read', 'im:write', 'users:read'] } : {}) } },
+    settings: { event_subscriptions: { bot_events: ['message.im', ...(mail ? ['message.groups'] : [])] }, interactivity: { is_enabled: true }, org_deploy_enabled: false, socket_mode_enabled: true, token_rotation_enabled: false },
   }, null, 2);
 }
 function drawSlack(r) {
@@ -317,10 +317,19 @@ function drawSlack(r) {
     : !r.linked ? `Connected${where}, but not linked to you yet.` : `Connected${where}. ${r.canPost ? 'Gemini can also post as you, with your Allow.' : 'Posting as you is not set up.'}`;
   $('slackState').innerHTML = `<span class="p">${text}</span>` + (r.keys ? `<button class="small${r.on ? ' ghost' : ''}" data-on="${r.on ? '' : '1'}">Turn ${r.on ? 'off' : 'on'}</button><button class="ghost small" data-forget="1">Remove keys</button>` : '');
   $('slackCode').hidden = !r.code; $('slackPin').textContent = r.code || '';
+  const m = r.mail || {};
+  if (document.activeElement !== $('slackMailFrom') && !mailTyped) $('slackMailFrom').value = m.from || '';
+  $('slackMailState').textContent = !r.keys ? 'Set up the bot first.' : m.error ? `⚠ ${m.error}` : !m.from ? 'Off.' : !m.linked ? 'Address saved. Now write "email" in the private channel.' : !r.on ? 'Set up, but Slack is turned off.' : 'On. To turn it off, empty the box and save.';
 }
 const loadSlack = async () => drawSlack(await send('get_slack').catch(() => null));
 function drawManifest() { $('slackManifest').textContent = slackManifest(); $('slackUserRow').hidden = !$('slackAsMe').checked; }
-$('slackAsMe').onchange = drawManifest;
+$('slackAsMe').onchange = $('slackMail').onchange = drawManifest;
+$('slackMailFrom').oninput = () => { mailTyped = true; };
+$('slackMailSave').onclick = async () => {
+  const r = await send('slack_mail', { from: $('slackMailFrom').value }).catch((x) => ({ error: String(x) }));
+  if (!r || (r.error && r.on === undefined)) return status((r && r.error) || 'Could not save.', true);
+  mailTyped = false; drawSlack(r); status(r.mail.from ? 'Saved.' : 'Emails are off.');
+};
 $('slackCopy').onclick = async () => { await navigator.clipboard.writeText(slackManifest()); status('Copied. Paste it on the JSON tab in Slack.'); };
 $('slackState').onclick = async (e) => {
   const d = e.target.dataset;

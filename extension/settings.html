@@ -90,6 +90,7 @@
         <ol class="steps">
           <li>If your company approves Slack apps, ask your Slack administrator first. Tell them that messages to this bot control a signed-in browser on your work PC, and that its keys are kept encrypted on that PC.</li>
           <li><label class="check"><input type="checkbox" id="slackAsMe" checked> <span>Gemini may also post messages <b>as me</b> in Slack. Each one still waits for my Allow. (Needs more permissions, so leave it out if your administrator objects.)</span></label></li>
+          <li><label class="check"><input type="checkbox" id="slackMail" checked> <span>I want to start chats by <b>forwarding emails</b>. (Lets the bot read the private channel you add it to, and the emails in it.)</span></label></li>
           <li>Copy the app text: <button id="slackCopy" class="ghost small">Copy app text</button> Then open <a href="https://api.slack.com/apps?new_app=1" target="_blank">api.slack.com/apps</a>, choose <b>Create New App</b>, <b>From a manifest</b>, your workspace, and paste it on the <b>JSON</b> tab.</li>
           <li>On <b>Basic Information</b>, under <b>App-Level Tokens</b>, choose <b>Generate Token and Scopes</b>, add <span class="mono">connections:write</span> and paste the key here.
             <div class="row"><input type="password" id="slackApp" placeholder="App-level key (xapp-…)" autocomplete="off"></div></li>
@@ -98,6 +99,19 @@
             <div class="row" id="slackUserRow"><input type="password" id="slackUser" placeholder="User OAuth Token (xoxp-…)" autocomplete="off"></div></li>
           <li><button id="slackConnect">Connect</button></li>
         </ol>
+      </details>
+      <details id="slackMailBox">
+        <summary>▸ Start chats from emails you forward</summary>
+        <p class="muted">Forward an email to a private Slack channel, and Gemini writes a summary there. It opens nothing in your browser until you tap <b>Continue</b> or reply.
+          Emails from other addresses are ignored. A sender's address can be faked, so keep the channel and its email address to yourself. Attachments aren't opened.</p>
+        <ol class="steps">
+          <li>The bot must be set up with the box about forwarding emails ticked. If you set it up without it: copy the app text again, paste it at <a href="https://api.slack.com/apps" target="_blank">api.slack.com/apps</a> under <b>App Manifest</b>, save, and install the app again.</li>
+          <li>Your own email address, the one you forward from. More than one: put a comma between them.
+            <div class="row"><input type="text" id="slackMailFrom" placeholder="you@example.com" autocomplete="off" spellcheck="false"><button id="slackMailSave" class="small">Save</button></div></li>
+          <li>In Slack, make a <b>private</b> channel for this, with nobody else in it. Add the bot (type <span class="mono">/invite @</span> and its name), then write <b>email</b> there.</li>
+          <li>Click the channel's name at the top, choose <b>Send emails to this channel</b>, and save that address as a contact. If the choice isn't there, your company switched it off or has a free Slack plan.</li>
+        </ol>
+        <p id="slackMailState" class="muted"></p>
       </details>
       <details><summary>▸ See the app text</summary><pre id="slackManifest" class="mono raw"></pre></details>
     </section>

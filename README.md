@@ -37,6 +37,9 @@ connection to Slack itself (Socket Mode), so there is no open port and no server
 group, a reply in its thread goes on with it, "stop" ends it. Approvals are buttons in the thread. One Slack app per person and PC: with
 two PCs on one app, Slack gives each message to either of them.
 
+Forwarded emails (optional): a private Slack channel has an email address. An email the user forwards there gets a summary in its thread, made without
+any tools. A tap on Continue, or a reply, turns it into a normal chat from Slack in a new red tab group. Emails from other addresses are ignored.
+
 ## Requirements
 
 - Windows, Node.js (LTS), Antigravity CLI (`agy`), Brave or Chrome with Developer mode allowed.

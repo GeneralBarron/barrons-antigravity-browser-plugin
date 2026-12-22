@@ -370,3 +370,20 @@ Two more passes over tokens and speed. The times compare 5.5.0 and 5.6.0 in real
 - Your PC must be awake and signed in, with Brave or Chrome open. Messages from while it was off aren't carried out later.
 - Your company may need to approve the Slack app. Settings > Slack has the text of the app to show your administrator.
 - Not tested yet: a real Slack workspace, and Slack messages with the real Gemini. Tested: a pretend Slack with a real browser. The Autotest checks whether your network lets the helper reach Slack.
+
+## Version 5.8.0
+**New: start a chat by forwarding an email** (part of Slack control, off until you set it up in Settings > Slack)
+- Forward an email to the address of a private Slack channel. Gemini writes a short summary under it, with what it could do next.
+- Tap **Continue**, or reply with what you want, and it goes on in your browser. What you typed above the forwarded email is shown with the button.
+- Emails that came while your PC was off are read when it's back (up to 7 days).
+
+**Safety**
+- Only emails from the addresses you enter count. Because a sender can be faked, Gemini has no tools at all until you tap or reply.
+- Text in the email never counts as your request, and nothing from such a chat is saved to memory or skills. Sites that aren't your work sites ask first.
+- While Slack control is on, Gemini can't send email to a Slack channel's address, so it can't give itself work.
+
+**Good to know**
+- The bot needs two more permissions for this: `groups:history` and `files:read`. If you set it up with 5.7.0, copy the app text again and install the app again.
+- Your Slack workspace must allow incoming email, which needs a paid plan.
+- Attachments aren't opened.
+- Not tested yet: a real Slack workspace, and real Gemini. The Autotest has a check for both.

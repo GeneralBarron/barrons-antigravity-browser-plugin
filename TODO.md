@@ -143,4 +143,7 @@ Nothing below is built yet. Build in this order unless Andrew says otherwise.
 24. BUILT in 5.7.0. **Slack control** (Andrew, 2026-12-22): message a private Slack bot, the helper runs it in the browser. Still to check for real: a real
     Slack workspace, a work network, whether Slack marks messages that other apps post in the user's name (`bot_id`/`app_id`; the helper skips those),
     and that Antigravity really refuses `read_file` in a chat from Slack.
-    Left out on purpose: searching or reading Slack, files to or from Slack, alerts from Antigravity app chats, email.
+    Left out on purpose: searching or reading Slack, files to or from Slack, alerts from Antigravity app chats.
+25. BUILT in 5.8.0. **Start a chat from a forwarded email** (Andrew, 2026-12-22). Still to check for real: what Slack's email messages look like now (built from a sample
+    of 2022: `files[0].mode === 'email'` with `from` and `plain_text`), whether two extra permissions are enough, whether the company allows incoming email.
+    Left out on purpose: attachments, and starting without the tap (Andrew: no). Idea, not approved: `agentapi new-conversation`, so that Slack and emails open chats in the Antigravity app.
